@@ -5,5 +5,5 @@ const host = process.env.HOST || "0.0.0.0";
 const app = await createApp();
 
 app.listen(port, host, () => {
-  console.log(`Paach Mintan Pavlo listening on http://${host}:${port}`);
+  console.log(`Goa Grand Prix listening on http://${host}:${port}`);
 });

@@ -1,60 +1,55 @@
-# Paach Mintan Pavlo
+# goashirts Goa Grand Prix
 
-A mobile-first scooter dash for [goashirts](https://goashirts.com). You texted “paach mintan pavlo”. Beat Goan time to the beach shack.
+Phase 1 of the flagship 3D season for [goashirts](https://goashirts.com). Ride five real Goa circuits in a Three.js chase camera, with a Season 1 map of 30 real places.
 
-The shell matches the store: `#121212`, `#ffffff`, `#f5f5f5`, Poppins, Jost, and the lowercase wordmark. The road is illustrated Goa: Portuguese houses, Kadamba buses, cows, palms, and a golden-hour sea.
+The shell stays monochrome: `#121212`, `#ffffff`, `#f5f5f5`, Poppins, Jost, and the lowercase wordmark.
 
 ## Play
 
 ```bash
 npm install
+npm run build
 npm start
 ```
 
-Open `http://localhost:3000`. Tap **Ride** to start immediately. On a phone, tap the left or right half of the road, or swipe. Swipe up, or tap **Jump**, to clear dogs, people, and potholes. Yellow-and-black speed breakers launch a super jump. Honk and Susegad sit beside Jump.
+Open `http://localhost:3000`. The circuit is already running. Tap **Play**, or swipe left or right, to take the bars. Swipe up to jump. On a keyboard: A/D or arrows change lane, Up or Space jumps.
 
-On a keyboard: A/D or arrows change lane, W or Up jumps, Space honks, S or Shift holds Susegad.
+Phase 1 circuits, easy to hard: Morjim, Mapusa, Baga, Panjim, Valpoi. Morjim is open immediately. Clearing a circuit opens the next. The map can preview any of the five.
 
-Every run starts with 3 hearts. A hit costs one heart and gives a short flash of Goan luck. The daily course moves through Village Lane, Panjim Market, Zuari Highway, and Beach Shack.
-
-`?embed=1` hides the announcement bar for an iframe. `?c=12345` challenges a score.
+`?embed=1` is ready for an iframe on goashirts.com/pages/play. `?circuit=panjim` opens that circuit.
 
 ## Leaderboard
 
-Runs are scoped to the IST day (`Asia/Kolkata`). The week starts Monday IST. The course seed refreshes at midnight IST.
+Season 1 lasts 90 days from 1 Dec 2026. The season board sums each rider's best score on every circuit and adds a small bonus for distinct IST days ridden. Each circuit also has its own board.
 
-- `POST /api/runs/start` with `{ playerId }` returns a signed run token, the daily seed, and the server clock. No username is required to start.
-- `POST /api/runs/submit` sends the unique username, optional Goa village, and the input log. The server replays the log against the seed, checks the clock, and stores the replayed score. Tokens are single-use.
-- `GET /api/players/check-username?username=&playerId=` says whether a handle is free.
-- `POST /api/players/claim` saves a unique username, village, and an optional opted-in email.
-- `GET /api/leaderboard?period=daily|weekly|alltime&playerId=` returns the top runs plus rank and points behind the rider above.
-- `GET /api/admin/subscribers.csv` exports opted-in emails when `ADMIN_EXPORT_KEY` is set. Send the key as `x-admin-key` or `?key=`.
-
-The board starts empty. There are no seeded ghosts. A username alone is enough to appear. Email is stored only with the opt-in box ticked.
+- `POST /api/ggp/session` creates a guest and a `GOA-XXXX` invite code.
+- `POST /api/ggp/runs/start` returns a signed token and the circuit seed. No username is required to ride.
+- `POST /api/ggp/runs/submit` replays the input log. Tokens are single-use.
+- `POST /api/ggp/players/claim` saves a unique username and an optional opted-in email. The promise is tee drops, no spam.
+- `POST /api/ggp/invite/redeem` unlocks a cosmetic helmet only. Invite codes never change score.
+- `GET /api/ggp/leaderboard?scope=season|circuit`
 
 ## Database
 
-No environment variables are required. The process listens on `0.0.0.0` and `PORT` (default `3000`).
+The process listens on `0.0.0.0` and `PORT` (default `3000`).
 
-- If `DATABASE_URL` is set, the game uses PostgreSQL and creates `players`, `runs`, and `email_subscribers` on boot. Neon works with SSL.
+- If `DATABASE_URL` is set, the game uses PostgreSQL and creates only `ggp_*` tables. Existing unrelated tables are left alone. Neon works with SSL.
 - If `DATABASE_URL` is unset, scores stay in SQLite at `data/pavlo.sqlite`.
 
-Set `RUN_SECRET` in production so run tokens stay valid across restarts. Set `ADMIN_EXPORT_KEY` before exporting subscribers.
+Set `RUN_SECRET` in production. Set `ADMIN_EXPORT_KEY` before exporting subscribers from `/api/admin/subscribers.csv`.
 
-## Embed on goashirts.com/pages/play
+## Embed
 
 The game sends `Content-Security-Policy: frame-ancestors 'self' https://goashirts.com https://*.goashirts.com` and does not send `X-Frame-Options`.
 
 ```html
 <iframe
   src="https://GAME_HOST/?embed=1"
-  title="Paach Mintan Pavlo"
+  title="Goa Grand Prix"
   style="width:100%;height:100dvh;border:0;"
   allow="autoplay; fullscreen"
 ></iframe>
 ```
-
-Wear the tee links to the [Paach Mintan Pavlo tee](https://goashirts.com/products/paach-mintan-pavlo-mens-collection-gent) and the [bestsellers](https://goashirts.com/collections/goa-shirts-best-sellers).
 
 ## Tests
 
@@ -62,4 +57,4 @@ Wear the tee links to the [Paach Mintan Pavlo tee](https://goashirts.com/product
 npm test
 ```
 
-The sim is integer-only and shared by the browser and the server, so a submitted log replays to the same score. The suite checks 365 daily seeds for a clear lane.
+The suite builds the client, checks that all five circuits stay solvable, and smokes the API against SQLite when `DATABASE_URL` is unset.

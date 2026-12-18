@@ -1,18 +1,25 @@
 {
-  "name": "paach-mintan-pavlo",
-  "version": "2.0.0",
+  "name": "goa-grand-prix",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "Paach Mintan Pavlo — a Goan scooter dash for goashirts.com",
+  "description": "goashirts Goa Grand Prix — Phase 1 3D season for goashirts.com",
   "engines": {
     "node": "22.x"
   },
   "scripts": {
+    "build": "tsc --noEmit && vite build",
     "start": "node --experimental-sqlite --disable-warning=ExperimentalWarning server/index.js",
-    "test": "node --experimental-sqlite --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "test": "npm run build && node --experimental-sqlite --disable-warning=ExperimentalWarning --test test/*.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
   }
 }
