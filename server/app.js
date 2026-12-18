@@ -1,25 +1,31 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import {
-  bestRuns,
-  claimPlayer,
-  findPlayer,
-  findSubscriber,
-  findUsername,
-  listSubscribers,
+  circuitBoard,
+  claimGgpPlayer,
+  clearedCircuits,
+  findGgpPlayer,
+  findGgpUsername,
+  findInvite,
+  insertGgpPlayer,
+  listGgpSubscribers,
   openStore,
-  saveRun,
+  saveGgpRun,
+  seasonBoard,
+  unlockInvite,
 } from "./db.js";
 import { loadSecret, signToken, timingOk, verifyToken } from "./token.js";
-import { formatIstDay, istDateString, istWeekStart, mondayOnOrBefore } from "../shared/time.js";
-import { COURSE_MM, SIM_VERSION, TIME_BUDGET, replay, seedFromIstDate } from "../shared/sim.js";
+import { istDateString } from "../shared/time.js";
+import { SEASON_ID, circuitById, playableCircuits } from "../shared/circuits.js";
+import { SIM_VERSION, replay, seedFor } from "../shared/sim.js";
 import { cleanEmail, cleanTown, cleanUsername } from "../shared/names.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-
 const FRAME_ANCESTORS = "frame-ancestors 'self' https://goashirts.com https://*.goashirts.com";
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 function createLimiter() {
   const buckets = new Map();
@@ -71,44 +77,10 @@ function adminKeyOk(req, expected) {
   return crypto.timingSafeEqual(left, right);
 }
 
-async function boardPayload(store, period, istDate, istWeek, playerId) {
-  const rows = await bestRuns(store, period, istDate, istWeek);
-  const entries = rows.slice(0, 20).map((row, index) => ({
-    rank: index + 1,
-    nickname: row.nickname,
-    town: row.town,
-    score: Number(row.score),
-    finishMs: Number(row.finish_ms),
-    finishState: row.finish_state,
-    maxCombo: Number(row.max_combo),
-    you: !!playerId && row.player_id === playerId,
-  }));
-  let you = null;
-  const index = playerId ? rows.findIndex((row) => row.player_id === playerId) : -1;
-  if (index >= 0) {
-    const ahead = index > 0 ? rows[index - 1] : null;
-    you = {
-      rank: index + 1,
-      score: Number(rows[index].score),
-      finishMs: Number(rows[index].finish_ms),
-      behind: ahead ? Number(ahead.score) - Number(rows[index].score) : 0,
-      aheadRank: ahead ? index : null,
-      aheadName: ahead ? ahead.nickname : "",
-      total: rows.length,
-    };
-  }
-  const reset = period === "daily" ? "Resets midnight IST" : period === "weekly" ? "Resets Monday IST" : "All-time";
-  return {
-    period,
-    istDate,
-    istWeek,
-    label: formatIstDay(istDate),
-    weekLabel: formatIstDay(istWeek),
-    reset,
-    entries,
-    you,
-    empty: rows.length === 0,
-  };
+function makeInvite() {
+  let code = "GOA-";
+  for (let i = 0; i < 4; i++) code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
+  return code;
 }
 
 function eventsOk(events) {
@@ -117,20 +89,37 @@ function eventsOk(events) {
   for (const event of events) {
     if (!event || !Number.isInteger(event.f) || !Number.isInteger(event.v)) return false;
     if (event.f < last || event.f < 0 || event.f > 20000) return false;
-    if (event.v < 0 || event.v > 31) return false;
+    if (event.v < 0 || event.v > 7) return false;
     last = event.f;
   }
   return true;
 }
 
-async function usernameState(store, username, playerId) {
-  const cleaned = cleanUsername(username);
-  if (!cleaned) return { username: "", available: false, reason: "invalid" };
-  const owner = await findUsername(store, cleaned.toLowerCase());
-  if (!owner || (playerId && owner.player_id === playerId)) {
-    return { username: cleaned, available: true, reason: "" };
+async function ensurePlayer(store, playerId) {
+  const existing = await findGgpPlayer(store, playerId);
+  if (existing) return existing;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      await insertGgpPlayer(store, { playerId, inviteCode: makeInvite(), now: Date.now() });
+      return findGgpPlayer(store, playerId);
+    } catch (error) {
+      const message = String(error?.message || error);
+      if (!message.includes("UNIQUE") && !message.includes("duplicate key")) throw error;
+    }
   }
-  return { username: cleaned, available: false, reason: "taken" };
+  return findGgpPlayer(store, playerId);
+}
+
+function boardPayload(rows, playerId) {
+  const entries = rows.slice(0, 20).map((row, index) => ({
+    rank: index + 1,
+    nickname: row.nickname,
+    score: Number(row.score),
+    you: !!playerId && row.player_id === playerId,
+  }));
+  const index = playerId ? rows.findIndex((row) => row.player_id === playerId) : -1;
+  const you = index >= 0 ? { rank: index + 1, score: Number(rows[index].score) } : null;
+  return { entries, you, empty: rows.length === 0 };
 }
 
 export async function createApp(options = {}) {
@@ -144,9 +133,7 @@ export async function createApp(options = {}) {
   const limits = {
     startPerMin: 30,
     submitPer10Min: 80,
-    playerPer10Min: 30,
     claimPer10Min: 40,
-    checkPerMin: 60,
     ...(options.limits || {}),
   };
   const limiter = createLimiter();
@@ -162,7 +149,7 @@ export async function createApp(options = {}) {
         "script-src 'self'",
         "style-src 'self'",
         "font-src 'self'",
-        "img-src 'self' data: blob:",
+        "img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://tile.openstreetmap.org",
         "connect-src 'self'",
         "base-uri 'self'",
         "form-action 'self'",
@@ -177,34 +164,40 @@ export async function createApp(options = {}) {
   });
 
   app.get("/api/health", (_req, res) => {
-    const istDate = istDateString();
     res.json({
       ok: true,
       simVersion: SIM_VERSION,
       db: store.kind,
-      istDate,
-      istWeek: istWeekStart(),
-      label: formatIstDay(istDate),
+      season: SEASON_ID,
+      istDate: istDateString(),
+      circuits: playableCircuits().map((circuit) => circuit.id),
     });
   });
 
-  app.get("/api/players/check-username", async (req, res) => {
-    const ip = ipHash(req, secret);
-    if (!limiter.hit(`chk:${ip}`, 60_000, limits.checkPerMin)) return res.status(429).json({ error: "rate" });
-    const playerId = cleanPlayer(req.query.playerId);
-    const state = await usernameState(store, req.query.username, playerId);
-    res.json(state);
-  });
-
-  app.get("/api/players/me", async (req, res) => {
-    const playerId = cleanPlayer(req.query.playerId);
+  app.post("/api/ggp/session", async (req, res) => {
+    const playerId = cleanPlayer(req.body?.playerId);
     if (!playerId) return res.status(400).json({ error: "player" });
-    const player = await findPlayer(store, playerId);
-    if (!player) return res.json({ username: "", town: "", email: "" });
-    res.json({ username: player.username, town: player.town, email: player.email ? "saved" : "" });
+    const player = await ensurePlayer(store, playerId);
+    res.json({
+      inviteCode: player.invite_code,
+      inviteUnlocked: !!player.invite_unlocked,
+      username: player.username || "",
+      tee: player.tee,
+      helmet: player.helmet,
+      cleared: await clearedCircuits(store, playerId),
+    });
   });
 
-  app.post("/api/players/claim", async (req, res) => {
+  app.get("/api/ggp/players/check-username", async (req, res) => {
+    const playerId = cleanPlayer(req.query.playerId);
+    const username = cleanUsername(req.query.username);
+    if (!username) return res.json({ available: false, reason: "invalid" });
+    const owner = await findGgpUsername(store, username.toLowerCase());
+    const available = !owner || (playerId && owner.player_id === playerId);
+    res.json({ username, available, reason: available ? "" : "taken" });
+  });
+
+  app.post("/api/ggp/players/claim", async (req, res) => {
     const body = req.body || {};
     const playerId = cleanPlayer(body.playerId);
     const username = cleanUsername(body.username);
@@ -215,75 +208,80 @@ export async function createApp(options = {}) {
     if (wantsEmail && !email) return res.status(400).json({ error: "email" });
     const ip = ipHash(req, secret);
     if (!limiter.hit(`clm:${ip}`, 600_000, limits.claimPer10Min)) return res.status(429).json({ error: "rate" });
-
-    let claimedName = username;
-    if (email) {
-      const prior = await findSubscriber(store, email);
-      if (prior && prior.username) claimedName = prior.username;
-    }
-    const state = await usernameState(store, claimedName, playerId);
-    if (!state.available) return res.status(409).json({ error: "taken", username: state.username });
-
-    const existing = await findPlayer(store, playerId);
-    await claimPlayer(store, {
+    const player = await ensurePlayer(store, playerId);
+    const owner = await findGgpUsername(store, username.toLowerCase());
+    if (owner && owner.player_id !== playerId) return res.status(409).json({ error: "taken" });
+    await claimGgpPlayer(store, {
       playerId,
-      username: state.username,
-      usernameKey: state.username.toLowerCase(),
-      town: town || existing?.town || "",
-      email: email || existing?.email || "",
+      username,
+      usernameKey: username.toLowerCase(),
+      town: town || player.town || "",
+      email: email || player.email || "",
+      tee: player.tee || "patrao",
+      helmet: player.helmet || "black",
       updatedAt: Date.now(),
     });
-    res.json({ ok: true, username: state.username, town: town || existing?.town || "" });
+    res.json({ ok: true, username });
   });
 
-  app.post("/api/runs/start", (req, res) => {
+  app.post("/api/ggp/invite/redeem", async (req, res) => {
     const playerId = cleanPlayer(req.body?.playerId);
-    if (!playerId) return res.status(400).json({ error: "player" });
+    const code = String(req.body?.code || "").trim().toUpperCase();
+    if (!playerId || !/^GOA-[A-Z0-9]{4}$/.test(code)) return res.status(400).json({ error: "code" });
+    const player = await ensurePlayer(store, playerId);
+    if (player.invite_code === code) return res.status(400).json({ error: "own" });
+    const host = await findInvite(store, code);
+    if (!host) return res.status(404).json({ error: "missing" });
+    await unlockInvite(store, playerId, host.player_id, Date.now());
+    res.json({ ok: true, cosmetic: "invite", message: "Invite helmet unlocked. Cosmetic only." });
+  });
+
+  app.post("/api/ggp/runs/start", async (req, res) => {
+    const playerId = cleanPlayer(req.body?.playerId);
+    const circuit = circuitById(req.body?.circuitId);
+    if (!playerId || !circuit.playable || circuit.id !== req.body?.circuitId) return res.status(400).json({ error: "circuit" });
     const ip = ipHash(req, secret);
     if (!limiter.hit(`start:${ip}`, 60_000, limits.startPerMin)) return res.status(429).json({ error: "rate" });
+    await ensurePlayer(store, playerId);
     const istDate = istDateString();
-    const istWeek = mondayOnOrBefore(istDate);
     const startedAt = Date.now();
     const payload = {
       jti: crypto.randomBytes(16).toString("hex"),
-      seed: seedFromIstDate(istDate),
+      playerId,
+      circuitId: circuit.id,
+      seed: seedFor(circuit.id, istDate),
       istDate,
-      istWeek,
       startedAt,
-      exp: startedAt + 240_000,
+      exp: startedAt + 180_000,
       v: SIM_VERSION,
     };
     res.json({
       token: signToken(secret, payload),
       seed: payload.seed,
+      circuitId: circuit.id,
       istDate,
-      istWeek,
       startedAt,
       simVersion: SIM_VERSION,
-      courseLength: COURSE_MM,
-      timeBudget: TIME_BUDGET,
+      courseLength: circuit.length,
     });
   });
 
-  app.post("/api/runs/submit", async (req, res) => {
+  app.post("/api/ggp/runs/submit", async (req, res) => {
     const body = req.body || {};
     const playerId = cleanPlayer(body.playerId);
-    const username = cleanUsername(body.username || body.nickname);
-    const town = cleanTown(body.town);
-    if (!playerId || !username) return res.status(400).json({ error: "player" });
+    if (!playerId) return res.status(400).json({ error: "player" });
     const token = verifyToken(secret, body.token);
-    if (!token || token.v !== SIM_VERSION || !Number.isInteger(token.seed)) {
+    if (!token || token.v !== SIM_VERSION || token.playerId !== playerId || !Number.isInteger(token.seed)) {
       return res.status(401).json({ error: "bad token" });
     }
+    if (body.circuitId && body.circuitId !== token.circuitId) return res.status(400).json({ error: "circuit" });
     if (!eventsOk(body.events)) return res.status(400).json({ error: "events" });
     const ip = ipHash(req, secret);
     if (!limiter.hit(`sub:${ip}`, 600_000, limits.submitPer10Min)) return res.status(429).json({ error: "rate" });
-    if (!limiter.hit(`ply:${playerId}`, 600_000, limits.playerPer10Min)) return res.status(429).json({ error: "rate" });
 
-    const state = await usernameState(store, username, playerId);
-    if (!state.available) return res.status(409).json({ error: "taken" });
-
-    const replayed = replay(token.seed, body.events).result;
+    const choice = body.pitstopChoice;
+    const pitstopChoice = choice === 0 || choice === 1 || choice === 2 ? choice : null;
+    const replayed = replay(token.circuitId, token.seed, body.events, pitstopChoice).result;
     const now = Date.now();
     if (!timingOk({ now, startedAt: token.startedAt, exp: token.exp, finishMs: replayed.finishMs, relax: relaxTiming })) {
       return res.status(422).json({ error: "timing" });
@@ -295,86 +293,59 @@ export async function createApp(options = {}) {
       body.score === replayed.score &&
       body.finishMs === replayed.finishMs &&
       body.distance === replayed.distance &&
-      body.maxCombo === replayed.maxCombo &&
       body.finishState === replayed.finishState;
     if (!claimedOk) return res.status(422).json({ error: "mismatch" });
 
-    const existing = await findPlayer(store, playerId);
-    try {
-      await claimPlayer(store, {
-        playerId,
-        username: state.username,
-        usernameKey: state.username.toLowerCase(),
-        town: town || existing?.town || "",
-        email: existing?.email || "",
-        updatedAt: now,
-      });
-    } catch (error) {
-      const message = String(error?.message || error);
-      if (message.includes("UNIQUE") || message.includes("duplicate key")) return res.status(409).json({ error: "taken" });
-      throw error;
-    }
-
-    const saved = await saveRun(store, token.jti, {
+    const player = await ensurePlayer(store, playerId);
+    const nickname = player.username || "";
+    const saved = await saveGgpRun(store, token.jti, {
       id: crypto.randomUUID(),
       playerId,
-      nickname: state.username,
-      town: town || existing?.town || "",
+      circuitId: token.circuitId,
+      seasonId: SEASON_ID,
+      nickname,
       score: replayed.score,
       finishMs: replayed.finishMs,
       distance: replayed.distance,
-      maxCombo: replayed.maxCombo,
+      hearts: replayed.hearts,
       finishState: replayed.finishState,
-      reason: replayed.reason,
+      pitstopCorrect: replayed.pitstopCorrect,
       istDate: token.istDate,
-      istWeek: token.istWeek,
       createdAt: now,
       ipHash: ip,
     });
     if (!saved) return res.status(409).json({ error: "used" });
-
-    const daily = await boardPayload(store, "daily", token.istDate, token.istWeek, playerId);
-    const weekly = await boardPayload(store, "weekly", token.istDate, token.istWeek, playerId);
-    const alltime = await boardPayload(store, "alltime", token.istDate, token.istWeek, playerId);
-    res.json({
-      ok: true,
-      score: replayed.score,
-      finishMs: replayed.finishMs,
-      distance: replayed.distance,
-      maxCombo: replayed.maxCombo,
-      finishState: replayed.finishState,
-      reason: replayed.reason,
-      rank: {
-        daily: daily.you,
-        weekly: weekly.you,
-        alltime: alltime.you,
-      },
-    });
+    res.json({ ok: true, ...replayed, cleared: await clearedCircuits(store, playerId) });
   });
 
-  app.get("/api/leaderboard", async (req, res) => {
-    const period = req.query.period === "weekly" || req.query.period === "alltime" ? req.query.period : "daily";
-    const istDate = istDateString();
-    const istWeek = istWeekStart();
+  app.get("/api/ggp/leaderboard", async (req, res) => {
     const playerId = cleanPlayer(req.query.playerId);
-    res.json(await boardPayload(store, period, istDate, istWeek, playerId));
+    const scope = req.query.scope === "circuit" ? "circuit" : "season";
+    const circuitId = typeof req.query.circuitId === "string" ? req.query.circuitId : "morjim";
+    const rows = scope === "circuit" ? await circuitBoard(store, SEASON_ID, circuitId) : await seasonBoard(store, SEASON_ID);
+    res.json({ scope, season: SEASON_ID, circuitId, ...boardPayload(rows, playerId) });
   });
 
   app.get("/api/admin/subscribers.csv", async (req, res) => {
     if (!adminKey) return res.status(404).json({ error: "missing" });
     if (!adminKeyOk(req, adminKey)) return res.status(401).json({ error: "unauthorized" });
-    const rows = await listSubscribers(store);
-    const lines = ["email,username,town,created_at"];
-    for (const row of rows) {
-      lines.push([csvCell(row.email), csvCell(row.username), csvCell(row.town), csvCell(row.created_at)].join(","));
-    }
+    const rows = await listGgpSubscribers(store);
+    const lines = ["email,username,created_at"];
+    for (const row of rows) lines.push([csvCell(row.email), csvCell(row.username), csvCell(row.created_at)].join(","));
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", "attachment; filename=\"subscribers.csv\"");
     res.send(`${lines.join("\n")}\n`);
   });
 
-  app.use("/shared", express.static(path.join(root, "shared")));
+  const dist = path.join(root, "dist");
+  if (fs.existsSync(dist)) app.use(express.static(dist));
   app.use(express.static(path.join(root, "public")));
+  app.get("*", (req, res, next) => {
+    if (req.path.startsWith("/api/")) return next();
+    const index = path.join(dist, "index.html");
+    if (fs.existsSync(index)) return res.sendFile(index);
+    return res.status(503).send("Build the game with npm run build.");
+  });
 
   app.use((error, _req, res, next) => {
     if (res.headersSent) return next(error);

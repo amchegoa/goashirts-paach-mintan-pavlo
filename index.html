@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#121212" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="description" content="goashirts Goa Grand Prix. Ride real Goa circuits. Race Goa. Live Goa." />
+    <title>Goa Grand Prix · goashirts</title>
+    <!-- ?embed=1 hides the announcement bar when the game is framed on goashirts.com/pages/play -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="view"></canvas>
+      <div id="hud" class="hud">
+        <div class="hud-top">
+          <div>
+            <p class="kicker" id="hud-circuit">Morjim Circuit</p>
+            <p class="hud-score"><span id="hud-score">0</span> · <span id="hud-progress">0%</span></p>
+          </div>
+          <p class="hearts" id="hud-hearts" aria-label="Goan luck">♥ ♥ ♥</p>
+        </div>
+      </div>
+      <div id="attract" class="attract">
+        <p class="wordmark">goashirts</p>
+        <p class="season">Goa Grand Prix · Season 1</p>
+        <h1 id="attract-name">Morjim Circuit</h1>
+        <p class="gps" id="attract-gps">15.6305°N, 73.7330°E</p>
+        <p class="best" id="attract-best">Personal best —</p>
+        <button type="button" id="play-btn" class="play">Play</button>
+        <p class="hint">Swipe left or right to take the bars</p>
+        <div class="attract-nav">
+          <button type="button" id="prev-circuit" aria-label="Previous circuit">‹</button>
+          <button type="button" id="open-map">Goa map</button>
+          <button type="button" id="next-circuit" aria-label="Next circuit">›</button>
+        </div>
+      </div>
+      <div id="pitstop" class="sheet hidden" role="dialog" aria-labelledby="pit-title">
+        <p class="kicker">Pitstop</p>
+        <h2 id="pit-title">Quick Goa riddle</h2>
+        <p id="pit-q"></p>
+        <p class="timer" id="pit-timer">6</p>
+        <div id="pit-options" class="options"></div>
+        <button type="button" id="pit-skip" class="ghost">Skip · no penalty</button>
+      </div>
+      <div id="result" class="sheet hidden">
+        <p class="kicker" id="result-kicker">Circuit clear</p>
+        <h2 id="result-title">Pavlo</h2>
+        <p id="result-score"></p>
+        <p id="result-sponsor" class="sponsor hidden"></p>
+        <form id="claim-form" class="claim">
+          <label>Username <input id="claim-user" name="username" maxlength="16" autocomplete="username" /></label>
+          <label class="opt"><input id="claim-opt" type="checkbox" /> Email me tee drops. No spam.</label>
+          <input id="claim-email" type="email" placeholder="you@example.com" />
+          <button type="submit">Claim name</button>
+        </form>
+        <p id="claim-msg" class="msg"></p>
+        <div class="result-links">
+          <button type="button" id="again-btn">Ride again</button>
+          <button type="button" id="result-garage">Garage</button>
+          <button type="button" id="result-map">Map</button>
+          <button type="button" id="result-board">Leaderboard</button>
+        </div>
+      </div>
+      <div id="garage" class="panel hidden">
+        <header class="panel-head">
+          <div>
+            <p class="wordmark dark">goashirts</p>
+            <h2>Goa Garage</h2>
+            <p class="tag">Ride Goa. Live Goa.</p>
+          </div>
+          <button type="button" id="garage-close" class="close">Close</button>
+        </header>
+        <div id="garage-stage" class="garage-stage"></div>
+        <section>
+          <h3>Goashirts tee skins</h3>
+          <div id="tee-row" class="chips"></div>
+        </section>
+        <section>
+          <h3>Helmets</h3>
+          <div id="helmet-row" class="chips"></div>
+        </section>
+        <section>
+          <h3>Vehicles</h3>
+          <div id="vehicle-row" class="chips"></div>
+        </section>
+        <section class="invite">
+          <h3>Invite code</h3>
+          <p>Share <strong id="invite-code">GOA-····</strong> to unlock a cosmetic helmet. Zero score boost.</p>
+          <form id="invite-form">
+            <input id="invite-input" maxlength="8" placeholder="GOA-XXXX" />
+            <button type="submit">Unlock skin</button>
+          </form>
+          <p id="invite-msg" class="msg"></p>
+        </section>
+      </div>
+      <div id="map" class="panel hidden">
+        <header class="panel-head">
+          <div>
+            <p class="wordmark dark">goashirts</p>
+            <h2>Season 1 map</h2>
+            <p class="tag">30 real Goa circuits</p>
+          </div>
+          <button type="button" id="map-close" class="close">Close</button>
+        </header>
+        <div id="leaflet-map" class="leaflet-map"></div>
+        <canvas id="map-canvas" class="hidden" width="360" height="460"></canvas>
+        <ol id="map-list" class="map-list"></ol>
+      </div>
+      <div id="board" class="panel hidden">
+        <header class="panel-head">
+          <div>
+            <p class="wordmark dark">goashirts</p>
+            <h2>Season board</h2>
+            <p class="tag">90 days · bests plus a small consistency bonus</p>
+          </div>
+          <button type="button" id="board-close" class="close">Close</button>
+        </header>
+        <div class="board-tabs">
+          <button type="button" data-scope="season" class="on">Season</button>
+          <button type="button" data-scope="circuit">This circuit</button>
+        </div>
+        <ol id="board-list" class="board-list"></ol>
+        <p id="board-you" class="msg"></p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
