@@ -20,8 +20,8 @@ export class GarageView {
     this.scene.add(sun);
     this.scooter = makeScooter("GA 01", tee, helmet);
     this.scene.add(this.scooter);
-    this.camera.position.set(0.15, 1.45, -3.3);
-    this.camera.lookAt(0, 0.95, 0);
+    this.camera.position.set(1.55, 1.28, -3.15);
+    this.camera.lookAt(0, 0.82, 0);
     this.resize();
   }
 

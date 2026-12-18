@@ -3,7 +3,7 @@ import { CIRCUITS, HELMETS, TEES, VEHICLES, circuitById, playableCircuits } from
 import { riddleFor } from "../shared/riddles.js";
 import { applyPitstop, bitsOf, createRun, resultOf, step } from "../shared/sim.js";
 import { GarageView } from "./garage";
-import { drawGoaMap } from "./map";
+import { mountGoaMap, refreshGoaMap } from "./map";
 import { CircuitWorld } from "./world";
 import "./style.css";
 
@@ -244,7 +244,7 @@ function tick(now: number) {
       if (run.state !== "run") break;
     }
     world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles);
-    world.render();
+    world.render(now);
     if (state.mode === "run") hearts();
     if (run.state !== "run" && state.mode === "run") finishRun();
     if (run.state !== "run" && state.mode === "attract") {
@@ -252,7 +252,7 @@ function tick(now: number) {
       pilot = createAutopilot();
     }
   } else if (world) {
-    world.render();
+    world.render(now);
   }
 
   if (state.mode === "pitstop") {
@@ -359,8 +359,19 @@ function closePanels() {
 }
 
 function fillMap() {
+  const host = document.querySelector<HTMLElement>("#leaflet-map")!;
   const canvasMap = document.querySelector<HTMLCanvasElement>("#map-canvas")!;
-  drawGoaMap(canvasMap, state.circuitId);
+  mountGoaMap(
+    host,
+    canvasMap,
+    state.circuitId,
+    (circuit) => (!circuit.playable ? "Coming soon" : unlocked(circuit) ? "Play" : "Preview"),
+    (id) => {
+      closePanels();
+      mountCircuit(id);
+    },
+  );
+  refreshGoaMap();
   const list = document.querySelector("#map-list")!;
   list.innerHTML = "";
   CIRCUITS.forEach((circuit) => {

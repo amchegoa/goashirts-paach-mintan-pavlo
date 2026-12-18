@@ -14,7 +14,7 @@ npm start
 
 Open `http://localhost:3000`. The circuit is already running. Tap **Play**, or swipe left or right, to take the bars. Swipe up to jump. On a keyboard: A/D or arrows change lane, Up or Space jumps.
 
-Phase 1 circuits, easy to hard: Morjim, Mapusa, Baga, Panjim, Valpoi. Morjim is open immediately. Clearing a circuit opens the next. The map can preview any of the five.
+Phase 1 circuits, easy to hard: Morjim, Mapusa, Baga, Panjim, Valpoi. Morjim is open immediately. Clearing a circuit opens the next. The Season 1 map is an interactive OpenStreetMap of Goa with all 30 circuits at their real coordinates, and it can preview any of the five playable roads.
 
 `?embed=1` is ready for an iframe on goashirts.com/pages/play. `?circuit=panjim` opens that circuit.
 

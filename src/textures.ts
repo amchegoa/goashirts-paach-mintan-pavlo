@@ -9,57 +9,232 @@ function canvas(width: number, height: number) {
   return { el, ctx };
 }
 
+function finish(el: HTMLCanvasElement, repeatX = 1, repeatY = 1) {
+  const texture = new THREE.CanvasTexture(el);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeatX, repeatY);
+  return texture;
+}
+
 export function textTexture(lines: string[], bg: string, fg: string, width = 1024, height = 512) {
   const { el, ctx } = canvas(width, height);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = fg;
+  ctx.lineWidth = 18;
+  ctx.strokeRect(16, 16, width - 32, height - 32);
   ctx.fillStyle = fg;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   lines.forEach((line, index) => {
-    ctx.font = index === 0 ? "700 92px Poppins, sans-serif" : "600 48px Jost, sans-serif";
-    ctx.fillText(line, width / 2, height / 2 + (index - (lines.length - 1) / 2) * 78);
+    ctx.font = index === 0 ? "700 92px Poppins, sans-serif" : "600 46px Jost, sans-serif";
+    ctx.fillText(line, width / 2, height / 2 + (index - (lines.length - 1) / 2) * 78, width - 80);
   });
-  const texture = new THREE.CanvasTexture(el);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
+  return finish(el);
 }
 
 export function plateTexture(code: string) {
   const { el, ctx } = canvas(256, 128);
-  ctx.fillStyle = "#f4f1e4";
+  ctx.fillStyle = "#f7f3e4";
   ctx.fillRect(0, 0, 256, 128);
   ctx.strokeStyle = "#121212";
-  ctx.lineWidth = 8;
+  ctx.lineWidth = 10;
   ctx.strokeRect(6, 6, 244, 116);
   ctx.fillStyle = "#121212";
-  ctx.font = "700 54px Poppins, sans-serif";
+  ctx.font = "700 58px Poppins, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(code, 128, 68);
-  const texture = new THREE.CanvasTexture(el);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  ctx.fillText(code, 128, 70);
+  return finish(el);
 }
 
 export function teeTexture(name: string) {
-  const { el, ctx } = canvas(512, 512);
-  ctx.fillStyle = "#141414";
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.fillStyle = "#f4f1e8";
+  const { el, ctx } = canvas(1024, 1024);
+  ctx.fillStyle = "#121212";
+  ctx.fillRect(0, 0, 1024, 1024);
+  ctx.fillStyle = "#f6f1e6";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const words = name.split(" ");
-  ctx.font = words.length > 2 ? "700 54px Poppins, sans-serif" : "700 78px Poppins, sans-serif";
+  const size = words.length > 2 ? 92 : words.join("").length > 8 ? 118 : 148;
+  ctx.font = `700 ${size}px Poppins, sans-serif`;
   words.forEach((word, index) => {
-    ctx.fillText(word, 256, 256 + (index - (words.length - 1) / 2) * 70);
+    ctx.fillText(word, 512, 512 + (index - (words.length - 1) / 2) * (size + 18), 920);
   });
-  const texture = new THREE.CanvasTexture(el);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  return finish(el);
 }
 
 export function signTexture(text: string) {
-  return textTexture([text], "#1f7a3a", "#ffffff", 1024, 256);
+  return textTexture([text], "#1b7a38", "#ffffff", 1024, 280);
+}
+
+export function asphaltTexture() {
+  const { el, ctx } = canvas(256, 256);
+  ctx.fillStyle = "#2a2a2c";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1400; i++) {
+    const shade = 28 + Math.floor(Math.random() * 36);
+    ctx.fillStyle = `rgb(${shade},${shade},${shade + 2})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 1.4, 1.4);
+  }
+  return finish(el, 8, 28);
+}
+
+export function sandTexture() {
+  const { el, ctx } = canvas(256, 256);
+  ctx.fillStyle = "#d7bc86";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? "#e6cf9c" : "#c9a86e";
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  return finish(el, 18, 18);
+}
+
+export function grassTexture() {
+  const { el, ctx } = canvas(256, 256);
+  ctx.fillStyle = "#3d6d38";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 700; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? "#4d8444" : "#2f5a2c";
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 3);
+  }
+  return finish(el, 16, 16);
+}
+
+export function facadeTexture(wall: string, shutter: string) {
+  const { el, ctx } = canvas(512, 512);
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = "#f7f2e8";
+  ctx.fillRect(0, 0, 28, 512);
+  ctx.fillRect(484, 0, 28, 512);
+  ctx.fillRect(0, 0, 512, 22);
+  const drawWindow = (x: number, y: number) => {
+    ctx.fillStyle = "#f4efe4";
+    ctx.beginPath();
+    ctx.moveTo(x, y + 78);
+    ctx.lineTo(x, y + 28);
+    ctx.quadraticCurveTo(x + 36, y - 8, x + 72, y + 28);
+    ctx.lineTo(x + 72, y + 78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = shutter;
+    ctx.fillRect(x - 10, y + 24, 12, 56);
+    ctx.fillRect(x + 70, y + 24, 12, 56);
+    ctx.fillStyle = "#7ea0b4";
+    ctx.fillRect(x + 16, y + 34, 40, 36);
+  };
+  drawWindow(78, 70);
+  drawWindow(250, 70);
+  drawWindow(78, 230);
+  drawWindow(250, 230);
+  ctx.fillStyle = "#5a3424";
+  ctx.fillRect(206, 390, 100, 122);
+  ctx.fillStyle = "#d8c7a4";
+  ctx.fillRect(214, 400, 84, 18);
+  ctx.fillStyle = "#c43b6a";
+  for (let i = 0; i < 18; i++) {
+    ctx.beginPath();
+    ctx.arc(40 + (i % 6) * 18, 470 - Math.floor(i / 6) * 10, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return finish(el);
+}
+
+export function roofTexture() {
+  const { el, ctx } = canvas(256, 256);
+  ctx.fillStyle = "#8d3d2c";
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = "#6e2c20";
+  ctx.lineWidth = 3;
+  for (let y = 0; y < 256; y += 16) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+    for (let x = (y / 16) % 2 === 0 ? 0 : 12; x < 256; x += 24) {
+      ctx.strokeRect(x, y, 24, 16);
+    }
+  }
+  return finish(el, 2, 2);
+}
+
+export function frondTexture() {
+  const { el, ctx } = canvas(128, 256);
+  const gradient = ctx.createLinearGradient(0, 0, 128, 0);
+  gradient.addColorStop(0, "#1f6b32");
+  gradient.addColorStop(0.5, "#3d9a45");
+  gradient.addColorStop(1, "#1f6b32");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.strokeStyle = "#d7e7a4";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(64, 0);
+  ctx.lineTo(64, 256);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(20, 70, 28, 0.45)";
+  ctx.lineWidth = 1.5;
+  for (let y = 8; y < 256; y += 10) {
+    ctx.beginPath();
+    ctx.moveTo(64, y);
+    ctx.lineTo(8, y + 16);
+    ctx.moveTo(64, y);
+    ctx.lineTo(120, y + 16);
+    ctx.stroke();
+  }
+  return finish(el);
+}
+
+export function fallTexture() {
+  const { el, ctx } = canvas(128, 256);
+  const gradient = ctx.createLinearGradient(0, 0, 128, 0);
+  gradient.addColorStop(0, "rgba(180, 220, 235, 0.15)");
+  gradient.addColorStop(0.5, "rgba(245, 252, 255, 0.95)");
+  gradient.addColorStop(1, "rgba(180, 220, 235, 0.15)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 18; i++) {
+    ctx.strokeStyle = i % 2 ? "rgba(255,255,255,0.85)" : "rgba(150, 205, 225, 0.7)";
+    ctx.lineWidth = 2 + (i % 3);
+    const x = 8 + i * 6.5;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + 4, 80, x - 3, 160, x + 2, 256);
+    ctx.stroke();
+  }
+  const texture = finish(el);
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+export function waterTexture() {
+  const { el, ctx } = canvas(256, 256);
+  const gradient = ctx.createLinearGradient(0, 0, 256, 256);
+  gradient.addColorStop(0, "#1f6f8c");
+  gradient.addColorStop(0.5, "#3d97b0");
+  gradient.addColorStop(1, "#246f86");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = "rgba(255,255,255,0.28)";
+  ctx.lineWidth = 2;
+  for (let y = 12; y < 256; y += 18) {
+    ctx.beginPath();
+    for (let x = 0; x <= 256; x += 8) ctx.lineTo(x, y + Math.sin(x * 0.08 + y) * 3);
+    ctx.stroke();
+  }
+  return finish(el, 6, 10);
+}
+
+export function tileTexture(base: string, fleck: string) {
+  const { el, ctx } = canvas(128, 128);
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = fleck;
+  for (let i = 0; i < 80; i++) ctx.fillRect(Math.random() * 128, Math.random() * 128, 3, 2);
+  return finish(el, 10, 10);
 }

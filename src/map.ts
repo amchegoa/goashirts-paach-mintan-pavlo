@@ -1,53 +1,81 @@
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { CIRCUITS } from "../shared/circuits.js";
-import { GOA_OUTLINE, MANDOVI, ZUARI, projectGoa } from "../shared/goa-map.js";
+import { drawFallbackMap } from "./map-fallback";
 
 type Circuit = (typeof CIRCUITS)[number];
 
-function stroke(ctx: CanvasRenderingContext2D, points: number[][], width: number, height: number, color: string, line: number) {
-  ctx.beginPath();
-  points.forEach(([lon, lat], index) => {
-    const point = projectGoa(lon, lat, width, height, 22);
-    if (index === 0) ctx.moveTo(point.x, point.y);
-    else ctx.lineTo(point.x, point.y);
-  });
-  ctx.strokeStyle = color;
-  ctx.lineWidth = line;
-  ctx.stroke();
+let map: L.Map | null = null;
+
+function pinHtml(circuit: Circuit, state: "active" | "open" | "locked" | "soon") {
+  return `<span class="pin pin-${state}">${String(circuit.n).padStart(2, "0")}</span>`;
 }
 
-export function drawGoaMap(canvas: HTMLCanvasElement, selected: string) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const width = canvas.width;
-  const height = canvas.height;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = "#d7e4ea";
-  ctx.fillRect(0, 0, width, height);
-  ctx.beginPath();
-  GOA_OUTLINE.forEach(([lon, lat], index) => {
-    const point = projectGoa(lon, lat, width, height, 22);
-    if (index === 0) ctx.moveTo(point.x, point.y);
-    else ctx.lineTo(point.x, point.y);
-  });
-  ctx.closePath();
-  ctx.fillStyle = "#f4f1e8";
-  ctx.fill();
-  ctx.strokeStyle = "#121212";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  stroke(ctx, MANDOVI, width, height, "#7aa0b5", 3);
-  stroke(ctx, ZUARI, width, height, "#7aa0b5", 3);
-  for (const circuit of CIRCUITS as Circuit[]) {
-    const point = projectGoa(circuit.lon, circuit.lat, width, height, 22);
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, circuit.id === selected ? 6 : 4, 0, Math.PI * 2);
-    ctx.fillStyle = circuit.playable ? "#121212" : "#9a9a9a";
-    ctx.fill();
-    if (circuit.playable) {
-      ctx.fillStyle = "#121212";
-      ctx.font = "600 10px Jost, sans-serif";
-      ctx.fillText(String(circuit.n).padStart(2, "0"), point.x + 7, point.y - 6);
+export function mountGoaMap(
+  host: HTMLElement,
+  fallback: HTMLCanvasElement,
+  selected: string,
+  gateOf: (circuit: Circuit) => "Play" | "Preview" | "Coming soon",
+  onPick: (id: string) => void,
+) {
+  map?.remove();
+  map = null;
+  host.innerHTML = "";
+  fallback.classList.add("hidden");
+  host.classList.remove("hidden");
+
+  try {
+    map = L.map(host, { zoomControl: true, attributionControl: true }).setView([15.38, 74.02], 10);
+    const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: "&copy; OpenStreetMap",
+    });
+    let failures = 0;
+    tiles.on("tileerror", () => {
+      failures += 1;
+      if (failures > 6) {
+        map?.remove();
+        map = null;
+        host.classList.add("hidden");
+        fallback.classList.remove("hidden");
+        drawFallbackMap(fallback, selected);
+      }
+    });
+    tiles.addTo(map);
+
+    const route = (CIRCUITS as Circuit[]).map((circuit) => [circuit.lat, circuit.lon] as [number, number]);
+    L.polyline(route, { color: "#ff5a1f", weight: 4, opacity: 0.9 }).addTo(map);
+    L.polyline(route, { color: "#ffd27a", weight: 1.5, opacity: 0.9 }).addTo(map);
+
+    for (const circuit of CIRCUITS as Circuit[]) {
+      const gate = gateOf(circuit);
+      const state = circuit.id === selected ? "active" : gate === "Play" ? "open" : gate === "Preview" ? "locked" : "soon";
+      const marker = L.marker([circuit.lat, circuit.lon], {
+        icon: L.divIcon({ className: "pin-wrap", html: pinHtml(circuit, state), iconSize: [28, 28], iconAnchor: [14, 14] }),
+      }).addTo(map);
+      const action = circuit.playable
+        ? `<button type="button" class="map-go" data-circuit="${circuit.id}">${gate === "Play" ? "Ride" : "Preview"}</button>`
+        : `<em>Coming soon</em>`;
+      marker.bindPopup(
+        `<strong>${String(circuit.n).padStart(2, "0")} ${circuit.name}</strong><br>${circuit.lat.toFixed(4)}°N, ${circuit.lon.toFixed(4)}°E<br>${circuit.difficulty} · ${gate}<br>${action}`,
+      );
+      marker.on("popupopen", () => {
+        const button = host.querySelector<HTMLButtonElement>(`.map-go[data-circuit="${circuit.id}"]`);
+        button?.addEventListener("click", () => onPick(circuit.id));
+      });
     }
+    const bounds = L.latLngBounds((CIRCUITS as Circuit[]).map((circuit) => [circuit.lat, circuit.lon] as [number, number]));
+    window.setTimeout(() => {
+      map?.invalidateSize();
+      map?.fitBounds(bounds, { padding: [18, 18] });
+    }, 80);
+  } catch {
+    host.classList.add("hidden");
+    fallback.classList.remove("hidden");
+    drawFallbackMap(fallback, selected);
   }
+}
+
+export function refreshGoaMap() {
+  window.setTimeout(() => map?.invalidateSize(), 40);
 }

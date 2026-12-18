@@ -149,7 +149,7 @@ export async function createApp(options = {}) {
         "script-src 'self'",
         "style-src 'self'",
         "font-src 'self'",
-        "img-src 'self' data: blob:",
+        "img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://tile.openstreetmap.org",
         "connect-src 'self'",
         "base-uri 'self'",
         "form-action 'self'",
