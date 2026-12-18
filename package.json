@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Paach Mintan Pavlo — a Goan scooter dash for goashirts.com",
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "scripts": {
     "start": "node --experimental-sqlite --disable-warning=ExperimentalWarning server/index.js",
