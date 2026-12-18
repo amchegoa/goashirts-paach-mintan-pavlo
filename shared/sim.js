@@ -338,7 +338,7 @@ export function generateScenery(seed) {
 }
 
 function sceneryPiece(kind, z, side, v) {
-  const dist = kind === "house" || kind === "chapel" ? 3600 : kind === "billboard" ? 3000 : kind === "wall" ? 2500 : 2300;
+  const dist = kind === "house" || kind === "chapel" ? 3000 : kind === "billboard" ? 2700 : kind === "wall" ? 2400 : 2100;
   return { kind, z, x: side * dist, v };
 }
 

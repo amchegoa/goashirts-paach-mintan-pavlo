@@ -146,7 +146,7 @@ let callouts = [];
 let shake = 0;
 let flash = 0;
 let crashAge = 0;
-let attractZ = 12000;
+let attractZ = 600;
 let viewW = 390;
 let viewH = 700;
 let fpsSmoothed = 60;
@@ -865,7 +865,8 @@ if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
       else down.delete("sus");
     },
     finishSoon() {
-      if (run) run.z = run.courseLength - 800;
+      if (!run) return;
+      run.z = run.courseLength - 400;
     },
   };
 }

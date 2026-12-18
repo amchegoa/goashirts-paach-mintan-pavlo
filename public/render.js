@@ -411,27 +411,32 @@ function drawPalm(ctx, x, y, s, sway) {
     ctx.stroke();
   }
   for (let layer = 0; layer < 2; layer++) {
-    const count = layer ? 7 : 9;
+    const count = layer ? 8 : 11;
     for (let i = 0; i < count; i++) {
-      const a = -Math.PI + 0.12 + i * ((Math.PI - 0.24) / (count - 1)) + layer * 0.08;
-      const droop = 0.5 + (i % 3) * 0.08 + layer * 0.08;
-      const len = h * (0.38 + (i % 2) * 0.07 - layer * 0.04);
-      const tipX = tx + Math.cos(a) * len + sway * 200 * s;
-      const tipY = ty + Math.sin(a) * len * 0.28 + len * droop * 0.62;
-      const midX = tx + Math.cos(a) * len * 0.48;
-      const midY = ty - h * 0.03;
+      const a = -Math.PI + 0.08 + i * ((Math.PI - 0.16) / (count - 1)) + layer * 0.06;
+      const droop = 0.42 + (i % 3) * 0.07 + layer * 0.06;
+      const len = h * (0.46 + (i % 2) * 0.08 - layer * 0.05);
+      const tipX = tx + Math.cos(a) * len + sway * 220 * s;
+      const tipY = ty + Math.sin(a) * len * 0.22 + len * droop * 0.7;
+      const midX = tx + Math.cos(a) * len * 0.5;
+      const midY = ty + Math.sin(a) * len * 0.04;
+      const wide = Math.max(2.4, (layer ? 120 : 180) * s);
       ctx.fillStyle = layer ? "#2f8f45" : i % 2 ? "#1d7340" : "#3aa85c";
       ctx.beginPath();
       ctx.moveTo(tx, ty);
-      ctx.quadraticCurveTo(midX, midY, tipX, tipY);
-      ctx.quadraticCurveTo(midX + Math.sin(a) * 90 * s, midY + 50 * s, tx, ty + 28 * s);
+      ctx.quadraticCurveTo(midX, midY - wide * 0.15, tipX, tipY);
+      ctx.quadraticCurveTo(midX + Math.sin(a) * wide, midY + wide * 0.8, tx, ty + wide * 0.35);
       ctx.fill();
     }
   }
+  ctx.fillStyle = "#247a3c";
+  ctx.beginPath();
+  ctx.ellipse(tx, ty + Math.max(4, 180 * s), Math.max(10, 980 * s), Math.max(6, 420 * s), 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = "#6a4324";
   for (const [ox, oy] of [[-90, 40], [10, 70], [100, 30]]) {
     ctx.beginPath();
-    ctx.ellipse(tx + ox * s, ty + oy * s, 70 * s, 90 * s, 0.4, 0, Math.PI * 2);
+    ctx.ellipse(tx + ox * s, ty + oy * s, Math.max(2, 70 * s), Math.max(2, 90 * s), 0.4, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -456,8 +461,8 @@ function drawWall(ctx, p, variant, sway) {
 function drawHouse(ctx, p, variant) {
   const s = p.scale;
   const style = HOUSES[variant % HOUSES.length];
-  const width = 3400 * s;
-  const height = 2500 * s;
+  const width = 4000 * s;
+  const height = 2900 * s;
   if (width < 10) return;
   shadow(ctx, p.x, p.y, width * 0.48, 100 * s);
 
@@ -524,15 +529,15 @@ function drawHouse(ctx, p, variant) {
   if (height > 28) {
     ctx.fillStyle = variant % 2 ? "#121212" : "#f7f3ea";
     ctx.fillRect(p.x - width * 0.36, p.y - height * 0.34, width * 0.28, height * 0.12);
-    fitText(ctx, ad, width * 0.26, Math.floor(height * 0.07), variant % 2 ? "#ffffff" : "#121212");
-    ctx.fillText(ad, p.x - width * 0.22, p.y - height * 0.255);
+    fitText(ctx, ad, width * 0.34, Math.floor(height * 0.09), variant % 2 ? "#ffffff" : "#121212");
+    ctx.fillText(ad, p.x - width * 0.18, p.y - height * 0.25);
   }
 }
 
 function drawBillboard(ctx, p, variant) {
   const s = p.scale;
-  const w = 2600 * s;
-  const h = 1500 * s;
+  const w = 3200 * s;
+  const h = 1700 * s;
   if (w < 12) return;
   shadow(ctx, p.x, p.y, 180 * s, 50 * s);
   ctx.fillStyle = "#5c4636";
@@ -543,8 +548,8 @@ function drawBillboard(ctx, p, variant) {
   ctx.lineWidth = Math.max(1, 24 * s);
   ctx.strokeRect(p.x - w / 2 + 30 * s, p.y - 1600 * s - h + 30 * s, w - 60 * s, h - 60 * s);
   const label = ADS[variant % ADS.length];
-  fitText(ctx, label, w * 0.82, Math.floor(h * 0.22), "#ffffff");
-  ctx.fillText(label, p.x, p.y - 1600 * s - h * 0.42);
+  fitText(ctx, label, w * 0.86, Math.floor(h * 0.28), "#ffffff");
+  ctx.fillText(label, p.x, p.y - 1600 * s - h * 0.4);
 }
 
 function drawChapel(ctx, p) {
