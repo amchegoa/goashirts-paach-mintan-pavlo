@@ -22,6 +22,7 @@
         <p class="bar-title">Paach Mintan Pavlo</p>
         <div class="bar-actions">
           <button type="button" id="mute-btn" aria-label="Mute sound">Sound</button>
+          <button type="button" id="profile-btn">Profile</button>
           <button type="button" id="board-btn">Board</button>
         </div>
       </header>
@@ -34,41 +35,33 @@
           </div>
           <div class="chip clock" id="clock-chip">
             <span>Goan time</span>
-            <strong id="clock-val">1:10</strong>
+            <strong id="clock-val">1:18</strong>
           </div>
-          <div class="chip">
-            <span>Combo</span>
-            <strong id="combo-val">—</strong>
+          <div class="chip hearts" id="hearts-chip">
+            <span>Goan luck</span>
+            <strong id="hearts-val" aria-label="3 hearts">♥ ♥ ♥</strong>
           </div>
         </div>
+        <p class="zone" id="zone-label">Village Lane</p>
         <div id="count" hidden>3</div>
         <div class="pads">
           <button type="button" id="honk-btn">Honk</button>
+          <button type="button" id="jump-btn">Jump</button>
           <button type="button" id="sus-btn">
             Susegad
             <span class="meter"><span id="sus-fill"></span></span>
           </button>
         </div>
         <section class="overlay" id="start-screen">
-          <form class="card" id="play-form">
+          <div class="card">
             <p class="eyebrow">Goan tees, Konkani lines</p>
             <h1>paach mintan pavlo</h1>
             <p class="deck" id="lane-label">You told them five minutes. The shack is at the end of the lane.</p>
             <p class="deck challenge" id="challenge-line" hidden></p>
-            <label>
-              Name
-              <input id="name" name="name" maxlength="18" autocomplete="nickname" placeholder="Goenkar" enterkeyhint="done" />
-            </label>
-            <label>
-              Village
-              <select id="town" name="town">
-                <option value="">Your village</option>
-              </select>
-            </label>
-            <button class="solid" id="ride-btn" type="submit">Ride</button>
-            <p class="hints">Arrows or A/D to change lane · W or Space to honk · S or Shift for susegad</p>
+            <button class="solid" id="ride-btn" type="button">Ride</button>
+            <p class="hints">Swipe or tap to change lane · swipe up or Jump · W or Up to jump · Space to honk</p>
             <p class="status" id="status"></p>
-          </form>
+          </div>
         </section>
         <section class="overlay scroll" id="end-screen" hidden>
           <div class="card end-card">
@@ -79,6 +72,29 @@
             <p class="meta" id="end-meta"></p>
             <p class="rank" id="end-rank"></p>
             <p class="meta" id="end-week"></p>
+            <form class="claim" id="claim-form">
+              <p class="eyebrow">Claim your handle</p>
+              <label>
+                Username
+                <input id="username" name="username" maxlength="16" autocomplete="username" placeholder="GoaRider" enterkeyhint="done" />
+              </label>
+              <p class="status" id="username-status"></p>
+              <label>
+                Village
+                <select id="town" name="town">
+                  <option value="">Your village</option>
+                </select>
+              </label>
+              <label>
+                Email <span class="optional">optional</span>
+                <input id="email" name="email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" />
+              </label>
+              <label class="check">
+                <input id="opt-in" name="optIn" type="checkbox" />
+                <span>Add your email to lock your handle across devices, qualify for goashirts leaderboard prizes, and get new drops — no spam</span>
+              </label>
+              <button class="solid" id="claim-btn" type="submit">Save to the board</button>
+            </form>
             <canvas id="card" width="1080" height="1350"></canvas>
             <div class="actions">
               <button class="solid" id="again" type="button">One more try</button>
@@ -92,6 +108,33 @@
             </p>
             <p class="status" id="save-note"></p>
           </div>
+        </section>
+        <section class="overlay scroll" id="profile-screen" hidden>
+          <form class="card" id="profile-form">
+            <p class="eyebrow">Your handle</p>
+            <h2>Profile</h2>
+            <label>
+              Username
+              <input id="profile-username" maxlength="16" autocomplete="username" placeholder="GoaRider" />
+            </label>
+            <p class="status" id="profile-status"></p>
+            <label>
+              Village
+              <select id="profile-town">
+                <option value="">Your village</option>
+              </select>
+            </label>
+            <label>
+              Email <span class="optional">optional</span>
+              <input id="profile-email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" />
+            </label>
+            <label class="check">
+              <input id="profile-opt-in" type="checkbox" />
+              <span>Add your email to lock your handle across devices, qualify for goashirts leaderboard prizes, and get new drops — no spam</span>
+            </label>
+            <button class="solid" type="submit">Save handle</button>
+            <button class="ghost" id="profile-close" type="button">Close</button>
+          </form>
         </section>
         <section class="overlay board scroll" id="board" hidden>
           <div class="sheet">

@@ -1,13 +1,12 @@
-import { TOWNS } from "/shared/names.js";
+import { TOWNS, cleanUsername } from "/shared/names.js";
 import {
-  HONK_COOLDOWN,
   SUSEGAD_MAX,
   TIME_BUDGET,
   bitsOf,
   createRun,
-  multiplier,
   resultOf,
   step,
+  zoneAt,
 } from "/shared/sim.js";
 import { createAudio } from "/audio.js";
 import { createRenderer } from "/render.js";
@@ -27,14 +26,18 @@ const audio = createAudio();
 const renderer = createRenderer();
 
 const ui = {
-  name: $("name"),
+  username: $("username"),
   town: $("town"),
+  email: $("email"),
+  optIn: $("opt-in"),
+  usernameStatus: $("username-status"),
   ride: $("ride-btn"),
   status: $("status"),
   lane: $("lane-label"),
   challenge: $("challenge-line"),
   start: $("start-screen"),
   end: $("end-screen"),
+  profile: $("profile-screen"),
   endTitle: $("end-title"),
   endDeck: $("end-deck"),
   endScore: $("end-score"),
@@ -51,14 +54,23 @@ const ui = {
   score: $("score-val"),
   clock: $("clock-val"),
   clockChip: $("clock-chip"),
-  combo: $("combo-val"),
+  hearts: $("hearts-val"),
+  heartsChip: $("hearts-chip"),
+  zone: $("zone-label"),
   honk: $("honk-btn"),
+  jump: $("jump-btn"),
   sus: $("sus-btn"),
   susFill: $("sus-fill"),
   count: $("count"),
   live: $("live"),
   fps: $("fps"),
   copy: $("copy-link"),
+  claimForm: $("claim-form"),
+  profileUsername: $("profile-username"),
+  profileTown: $("profile-town"),
+  profileEmail: $("profile-email"),
+  profileOptIn: $("profile-opt-in"),
+  profileStatus: $("profile-status"),
 };
 
 const store = {
@@ -87,14 +99,25 @@ function playerId() {
   return id;
 }
 
-for (const town of TOWNS) {
-  const option = document.createElement("option");
-  option.value = town;
-  option.textContent = town;
-  ui.town.append(option);
+function fillTowns(select) {
+  for (const town of TOWNS) {
+    const option = document.createElement("option");
+    option.value = town;
+    option.textContent = town;
+    select.append(option);
+  }
 }
-ui.name.value = store.get("pavlo.name");
+fillTowns(ui.town);
+fillTowns(ui.profileTown);
+
+function savedUsername() {
+  return cleanUsername(store.get("pavlo.username"));
+}
+
+ui.username.value = savedUsername();
 ui.town.value = store.get("pavlo.town");
+ui.profileUsername.value = savedUsername();
+ui.profileTown.value = store.get("pavlo.town");
 let muted = store.get("pavlo.mute") === "1";
 audio.setMuted(muted);
 $("mute-btn").textContent = muted ? "Muted" : "Sound";
@@ -114,7 +137,6 @@ let seed = 0x51ed;
 let acc = 0;
 let lastTs = 0;
 let paused = false;
-let countdownUntil = 0;
 let finalResult = null;
 let payload = null;
 let overAt = 0;
@@ -124,15 +146,16 @@ let callouts = [];
 let shake = 0;
 let flash = 0;
 let crashAge = 0;
-let attractZ = 12000;
+let attractZ = 600;
 let viewW = 390;
 let viewH = 700;
 let fpsSmoothed = 60;
 let boardPeriod = "daily";
+let submitted = false;
 const player = playerId();
 const down = new Set();
-const held = { left: false, right: false, honk: false };
-const pending = { left: false, right: false, honk: false };
+const held = { left: false, right: false, honk: false, jump: false };
+const pending = { left: false, right: false, honk: false, jump: false };
 const pointers = new Map();
 
 function fit() {
@@ -180,13 +203,39 @@ function shareText(result, rank) {
   return lines.join("\n");
 }
 
-function rememberProfile() {
-  store.set("pavlo.name", ui.name.value.trim());
-  store.set("pavlo.town", ui.town.value);
+function rememberProfile(username, town) {
+  if (username) store.set("pavlo.username", username);
+  store.set("pavlo.town", town || "");
 }
 
+async function checkUsername(value, statusEl) {
+  const username = cleanUsername(value);
+  if (!username) {
+    statusEl.textContent = value.trim() ? "Use 3–16 letters, numbers, or underscore." : "";
+    return false;
+  }
+  try {
+    const response = await fetch(`/api/players/check-username?username=${encodeURIComponent(username)}&playerId=${player}`);
+    const body = await response.json();
+    statusEl.textContent = body.available ? "That handle is free." : "That handle is taken.";
+    return !!body.available;
+  } catch {
+    statusEl.textContent = "Could not check that handle.";
+    return false;
+  }
+}
+
+let checkTimer = 0;
+function watchUsername(input, statusEl) {
+  input.addEventListener("input", () => {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(() => checkUsername(input.value, statusEl), 220);
+  });
+}
+watchUsername(ui.username, ui.usernameStatus);
+watchUsername(ui.profileUsername, ui.profileStatus);
+
 async function ride() {
-  rememberProfile();
   audio.unlock();
   audio.setMuted(muted);
   ui.ride.disabled = true;
@@ -201,50 +250,51 @@ async function ride() {
     if (!response.ok) throw new Error(body.error || "start");
     token = body.token;
     seed = body.seed;
-    beginCountdown();
+    beginRide();
   } catch {
     ui.status.textContent = "Can't reach the board. Try the ride again.";
     ui.ride.disabled = false;
   }
 }
 
-function beginCountdown() {
+function beginRide() {
   run = createRun(seed);
   log = [];
   lastBits = 0;
   finalResult = null;
   payload = null;
   shown = false;
+  submitted = false;
   lastRank = null;
   callouts = [];
   shake = 0;
   flash = 0;
   crashAge = 0;
   acc = 0;
-  mode = "countdown";
-  countdownUntil = performance.now() + 2100;
+  mode = "play";
   ui.start.hidden = true;
   ui.end.hidden = true;
-  ui.count.hidden = false;
+  ui.profile.hidden = true;
+  ui.count.hidden = true;
   ui.live.textContent = "Ride started";
   stage.dataset.mode = mode;
+  ui.ride.disabled = false;
 }
 
 function takeInput(first) {
   const sus = down.has("sus");
-  if (!first) return { left: false, right: false, honk: false, sus };
-  const left = pressed("left");
-  const right = pressed("right");
-  const honk = pressed("honk");
+  if (!first) return { left: false, right: false, honk: false, sus, jump: false };
   const input = {
-    left: pending.left || left,
-    right: pending.right || right,
-    honk: pending.honk || honk,
+    left: pending.left || pressed("left"),
+    right: pending.right || pressed("right"),
+    honk: pending.honk || pressed("honk"),
+    jump: pending.jump || pressed("jump") || down.has("jump"),
     sus,
   };
   pending.left = false;
   pending.right = false;
   pending.honk = false;
+  pending.jump = false;
   return input;
 }
 
@@ -283,6 +333,19 @@ function drainFx() {
       shake = Math.max(shake, 9);
       audio.whoosh();
       renderer.burst("spark");
+    } else if (fx.k === "jump") {
+      audio.jump();
+      renderer.burst("dust");
+    } else if (fx.k === "super") {
+      shake = Math.max(shake, 10);
+      flash = 0.35;
+      audio.superJump();
+      renderer.burst("spark");
+    } else if (fx.k === "bump") {
+      shake = 16;
+      flash = 0.4;
+      audio.bump();
+      navigator.vibrate?.(30);
     } else if (fx.k === "crash") {
       shake = 18;
       audio.thud();
@@ -305,12 +368,11 @@ function finishRun() {
   stage.dataset.mode = mode;
   overAt = performance.now();
   finalResult = resultOf(run);
-  const nickname = (ui.name.value.trim() || "Goenkar").slice(0, 18);
   payload = {
     token,
     playerId: player,
-    nickname,
-    town: ui.town.value,
+    username: savedUsername(),
+    town: store.get("pavlo.town"),
     score: finalResult.score,
     finishMs: finalResult.finishMs,
     distance: finalResult.distance,
@@ -327,7 +389,7 @@ function paintCard(rank) {
     finishState: result.finishState,
     score: result.score,
     timeText: formatTime(result.finishMs),
-    town: ui.town.value,
+    town: ui.town.value || store.get("pavlo.town"),
     comboText: result.maxCombo > 1 ? `combo ${result.maxCombo}` : "",
     rankText: rank?.rank ? `#${rank.rank} TODAY` : "THE DAILY LANE",
     dateText: new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }).toUpperCase(),
@@ -342,11 +404,15 @@ function showEnd(rank) {
     ? "You actually made it."
     : finalResult.reason === "late"
       ? "Goan time ran out. Falya yetam."
-      : "Watt lagli. The shack is still waiting.";
+      : "Hearts gone. The shack is still waiting.";
   ui.endScore.textContent = finalResult.score.toLocaleString("en-IN");
   ui.endMeta.textContent = `${formatTime(finalResult.finishMs)} · ${Math.floor(finalResult.distance / 1000)} m · combo ${finalResult.maxCombo}`;
-  ui.endRank.textContent = rank ? rankSentence("Today", rank) : "Saving your run…";
+  if (rank) ui.endRank.textContent = rankSentence("Today", rank);
+  else if (submitted) ui.endRank.textContent = "";
+  else ui.endRank.textContent = "Pick a handle to take a spot on the board.";
   ui.endWeek.textContent = "";
+  ui.username.value = savedUsername() || ui.username.value;
+  ui.town.value = store.get("pavlo.town") || ui.town.value;
   paintCard(rank);
   ui.count.hidden = true;
   ui.end.hidden = false;
@@ -361,7 +427,15 @@ function rankSentence(label, you) {
 }
 
 async function submitRun() {
-  if (!payload) return;
+  if (!payload || submitted) return;
+  const username = cleanUsername(payload.username || ui.username.value);
+  if (!username) {
+    ui.saveNote.textContent = "Pick a username to join the board.";
+    showEnd(null);
+    return;
+  }
+  payload.username = username;
+  payload.town = ui.town.value || payload.town || "";
   ui.saveNote.textContent = "";
   try {
     const response = await fetch("/api/runs/submit", {
@@ -370,8 +444,15 @@ async function submitRun() {
       body: JSON.stringify(payload),
     });
     const body = await response.json();
+    if (response.status === 409 && body.error === "taken") {
+      ui.usernameStatus.textContent = "That handle is taken.";
+      ui.saveNote.textContent = "Pick another username.";
+      showEnd(null);
+      return;
+    }
     if (response.status === 409) {
       ui.saveNote.textContent = "Already on the board.";
+      submitted = true;
       showEnd(null);
       loadBoard();
       return;
@@ -381,6 +462,8 @@ async function submitRun() {
       showEnd(null);
       return;
     }
+    submitted = true;
+    rememberProfile(username, payload.town);
     showEnd(body.rank?.daily);
     ui.endWeek.textContent = [rankSentence("Week", body.rank?.weekly), rankSentence("All-time", body.rank?.alltime)]
       .filter(Boolean)
@@ -393,12 +476,51 @@ async function submitRun() {
   }
 }
 
+async function claimHandle({ username, town, email, optIn, statusEl }) {
+  const cleaned = cleanUsername(username);
+  if (!cleaned) {
+    statusEl.textContent = "Use 3–16 letters, numbers, or underscore.";
+    return null;
+  }
+  if (optIn && !email.trim()) {
+    statusEl.textContent = "Add an email, or leave the box unticked.";
+    return null;
+  }
+  const response = await fetch("/api/players/claim", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      playerId: player,
+      username: cleaned,
+      town,
+      email: email.trim(),
+      optIn: !!optIn,
+    }),
+  });
+  const body = await response.json();
+  if (response.status === 409) {
+    statusEl.textContent = "That handle is taken.";
+    return null;
+  }
+  if (!response.ok) {
+    statusEl.textContent = body.error === "email" ? "That email doesn't look right." : "Could not save that handle.";
+    return null;
+  }
+  rememberProfile(body.username, body.town || town);
+  statusEl.textContent = "Handle saved.";
+  return body;
+}
+
 function hud() {
   if (!run || mode === "attract") return;
   ui.score.textContent = run.score.toLocaleString("en-IN");
   ui.clock.textContent = formatClock(run.clock);
   ui.clockChip.classList.toggle("danger", run.clock / TIME_BUDGET < 0.14);
-  ui.combo.textContent = run.combo > 0 ? `x${multiplier(run.combo)}` : "—";
+  const hearts = Math.max(0, run.hearts | 0);
+  ui.hearts.textContent = `${"♥ ".repeat(hearts)}${"♡ ".repeat(Math.max(0, 3 - hearts))}`.trim();
+  ui.hearts.setAttribute("aria-label", `${hearts} hearts`);
+  ui.heartsChip.classList.toggle("hurt", run.invuln > 0 && Math.floor(run.invuln / 6) % 2 === 0);
+  ui.zone.textContent = zoneAt(run.z).name;
   ui.susFill.style.width = `${Math.round((run.susMeter / SUSEGAD_MAX) * 100)}%`;
   ui.honk.classList.toggle("cool", run.honkCd > 0);
   ui.sus.classList.toggle("on", run.susOn);
@@ -427,6 +549,9 @@ function viewAt(now) {
       clockRatio: 1,
       callouts,
       frame: 0,
+      jumpY: 0,
+      invuln: 0,
+      hearts: 3,
     };
   }
   return {
@@ -448,23 +573,16 @@ function viewAt(now) {
     clockRatio: run.clock / TIME_BUDGET,
     callouts,
     frame: run.frame,
+    jumpY: run.jumpY,
+    invuln: run.invuln,
+    hearts: run.hearts,
   };
 }
 
 function frame(now) {
   const dt = lastTs ? Math.min(100, now - lastTs) : 16;
   lastTs = now;
-  if (mode === "countdown") {
-    const left = countdownUntil - now;
-    ui.count.textContent = left > 1400 ? "3" : left > 700 ? "2" : "1";
-    if (left <= 0) {
-      mode = "play";
-      stage.dataset.mode = mode;
-      ui.count.hidden = true;
-      acc = 0;
-      lastTs = now;
-    }
-  } else if (mode === "play" && run && !paused) {
+  if (mode === "play" && run && !paused) {
     acc += dt;
     let steps = 0;
     let first = true;
@@ -481,7 +599,7 @@ function frame(now) {
   if (mode === "over" && run?.reason === "crash") crashAge += dt / 1000;
   if (mode === "over" && !shown && now - overAt > 680) {
     showEnd(null);
-    submitRun();
+    if (savedUsername()) submitRun();
   }
   for (const callout of callouts) callout.life -= 1;
   callouts = callouts.filter((callout) => callout.life > 0);
@@ -489,7 +607,7 @@ function frame(now) {
   flash *= 0.9;
   renderer.draw(ctx, viewW, viewH, viewAt(now));
   hud();
-  const playing = mode === "play" || mode === "countdown";
+  const playing = mode === "play";
   audio.setSpeed(run?.speed || 0, playing, run?.susOn, (run?.boost || 0) > 0);
   if (debug) {
     const fps = 1000 / Math.max(1, dt);
@@ -501,11 +619,42 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-$("play-form").addEventListener("submit", (event) => {
-  event.preventDefault();
+ui.ride.addEventListener("click", () => {
   if (mode === "attract" || mode === "over") ride();
 });
 $("again").addEventListener("click", () => ride());
+
+ui.claimForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const saved = await claimHandle({
+    username: ui.username.value,
+    town: ui.town.value,
+    email: ui.email.value,
+    optIn: ui.optIn.checked,
+    statusEl: ui.usernameStatus,
+  });
+  if (!saved) return;
+  ui.username.value = saved.username;
+  if (payload) {
+    payload.username = saved.username;
+    payload.town = ui.town.value;
+    await submitRun();
+  }
+});
+
+$("profile-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const saved = await claimHandle({
+    username: ui.profileUsername.value,
+    town: ui.profileTown.value,
+    email: ui.profileEmail.value,
+    optIn: ui.profileOptIn.checked,
+    statusEl: ui.profileStatus,
+  });
+  if (!saved) return;
+  ui.username.value = saved.username;
+  ui.town.value = ui.profileTown.value;
+});
 
 function bindHold(button, key) {
   const on = (event) => {
@@ -513,6 +662,7 @@ function bindHold(button, key) {
     event.stopPropagation();
     button.setPointerCapture?.(event.pointerId);
     down.add(key);
+    if (key === "jump") pending.jump = true;
     audio.unlock();
   };
   const off = () => down.delete(key);
@@ -522,6 +672,7 @@ function bindHold(button, key) {
   button.addEventListener("lostpointercapture", off);
 }
 bindHold(ui.honk, "honk");
+bindHold(ui.jump, "jump");
 bindHold(ui.sus, "sus");
 
 canvas.addEventListener("pointerdown", (event) => {
@@ -535,7 +686,9 @@ canvas.addEventListener("pointerup", (event) => {
   if (!start || mode !== "play") return;
   const dx = event.clientX - start.x;
   const dy = event.clientY - start.y;
-  if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) {
+  if (dy < -28 && Math.abs(dy) > Math.abs(dx)) {
+    pending.jump = true;
+  } else if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) {
     if (dx > 0) pending.right = true;
     else pending.left = true;
   } else if (Math.abs(dx) < 24 && Math.abs(dy) < 24) {
@@ -558,6 +711,7 @@ window.addEventListener("keydown", (event) => {
   if (mode === "play") event.preventDefault();
   if (event.repeat || mode !== "play") return;
   down.add(key);
+  if (key === "jump") pending.jump = true;
 });
 window.addEventListener("keyup", (event) => {
   const key = mapKey(event);
@@ -568,7 +722,8 @@ function mapKey(event) {
   const key = event.key.toLowerCase();
   if (key === "arrowleft" || key === "a") return "left";
   if (key === "arrowright" || key === "d") return "right";
-  if (key === " " || key === "w") return "honk";
+  if (key === "arrowup" || key === "w") return "jump";
+  if (key === " ") return "honk";
   if (key === "shift" || key === "s") return "sus";
   return "";
 }
@@ -588,6 +743,14 @@ function setBoard(open) {
 }
 $("board-btn").addEventListener("click", () => setBoard(ui.board.hidden));
 $("board-close").addEventListener("click", () => setBoard(false));
+$("profile-btn").addEventListener("click", () => {
+  ui.profileUsername.value = savedUsername();
+  ui.profileTown.value = store.get("pavlo.town");
+  ui.profile.hidden = false;
+});
+$("profile-close").addEventListener("click", () => {
+  ui.profile.hidden = true;
+});
 
 for (const [id, period] of [["tab-daily", "daily"], ["tab-weekly", "weekly"], ["tab-all", "alltime"]]) {
   $(id).addEventListener("click", () => {
@@ -694,9 +857,16 @@ if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
     honk() {
       pending.honk = true;
     },
+    jump() {
+      pending.jump = true;
+    },
     sus(on) {
       if (on) down.add("sus");
       else down.delete("sus");
+    },
+    finishSoon() {
+      if (!run) return;
+      run.z = run.courseLength - 400;
     },
   };
 }

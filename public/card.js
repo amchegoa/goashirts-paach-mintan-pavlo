@@ -51,14 +51,14 @@ export function drawShareCard(canvas, result) {
   ctx.font = "600 40px Poppins, sans-serif";
   ctx.fillText(result.rankText || "THE DAILY LANE", w / 2, 860);
 
-  drawScooterMark(ctx, w / 2, 1040);
+  drawScooterMark(ctx, w / 2, 1000);
 
   ctx.font = "600 32px Poppins, sans-serif";
-  ctx.fillText("paach mintan pavlo", w / 2, 1160);
+  ctx.fillText("paach mintan pavlo", w / 2, 1110);
   ctx.font = "500 26px Jost, sans-serif";
-  ctx.fillText(result.dateText || "", w / 2, 1210);
+  ctx.fillText(result.dateText || "", w / 2, 1156);
   ctx.font = "500 28px Jost, sans-serif";
-  ctx.fillText("goashirts.com/pages/play", w / 2, 1270);
+  ctx.fillText("goashirts.com/pages/play", w / 2, 1204);
 }
 
 function drawScooterMark(ctx, x, y) {

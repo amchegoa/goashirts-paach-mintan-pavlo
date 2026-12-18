@@ -7,12 +7,14 @@ import { createRider } from "./rider.js";
 
 const RAVI = "11111111-1111-4111-8111-111111111111";
 const MEERA = "22222222-2222-4222-8222-222222222222";
+const JOAO = "33333333-3333-4333-8333-333333333333";
 
-function listen(options = {}) {
-  const app = createApp({
+async function listen(options = {}) {
+  const app = await createApp({
     dbPath: ":memory:",
     secret: "test-secret",
     relaxTiming: true,
+    adminKey: "export-secret",
     ...options,
   });
   return new Promise((resolve, reject) => {
@@ -23,8 +25,8 @@ function listen(options = {}) {
         base: `http://127.0.0.1:${port}`,
         close: () =>
           new Promise((done) => {
-            server.close(() => {
-              app.db.close();
+            server.close(async () => {
+              await app.db.close();
               done();
             });
           }),
@@ -51,7 +53,7 @@ test("wall-clock bounds reject sped-up and stretched runs", () => {
     false,
   );
   assert.equal(
-    timingOk({ now, startedAt: now - 140_000, exp: now + 10_000, finishMs: 50_000, relax: false }),
+    timingOk({ now, startedAt: now - 180_000, exp: now + 10_000, finishMs: 50_000, relax: false }),
     false,
   );
 });
@@ -67,6 +69,9 @@ test("headers allow goashirts to frame the game", async () => {
     const html = await response.text();
     assert.match(html, /embed/);
     assert.match(html, /paach mintan pavlo/i);
+    const health = await json(`${server.base}/api/health`);
+    assert.equal(health.body.simVersion, 2);
+    assert.equal(health.body.db, "sqlite");
   } finally {
     await server.close();
   }
@@ -86,6 +91,81 @@ test("empty board invites the first rider", async () => {
   }
 });
 
+test("username check, claim, and email opt-in persist", async () => {
+  const server = await listen();
+  try {
+    const free = await json(`${server.base}/api/players/check-username?username=RaviGoa&playerId=${RAVI}`);
+    assert.equal(free.status, 200);
+    assert.equal(free.body.available, true);
+
+    const claimed = await json(`${server.base}/api/players/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        playerId: RAVI,
+        username: "RaviGoa",
+        town: "Panjim",
+        email: "ravi@example.com",
+        optIn: true,
+      }),
+    });
+    assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+    assert.equal(claimed.body.username, "RaviGoa");
+
+    const taken = await json(`${server.base}/api/players/check-username?username=ravigoa&playerId=${MEERA}`);
+    assert.equal(taken.body.available, false);
+    assert.equal(taken.body.reason, "taken");
+
+    const mine = await json(`${server.base}/api/players/check-username?username=RaviGoa&playerId=${RAVI}`);
+    assert.equal(mine.body.available, true);
+
+    const clash = await json(`${server.base}/api/players/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ playerId: MEERA, username: "RaviGoa", town: "Margao" }),
+    });
+    assert.equal(clash.status, 409);
+
+    const noOpt = await json(`${server.base}/api/players/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        playerId: JOAO,
+        username: "JoaoRide",
+        town: "Mapusa",
+        email: "joao@example.com",
+        optIn: false,
+      }),
+    });
+    assert.equal(noOpt.status, 200);
+
+    const denied = await fetch(`${server.base}/api/admin/subscribers.csv`);
+    assert.equal(denied.status, 401);
+    const wrong = await fetch(`${server.base}/api/admin/subscribers.csv?key=nope`);
+    assert.equal(wrong.status, 401);
+    const csv = await fetch(`${server.base}/api/admin/subscribers.csv`, { headers: { "x-admin-key": "export-secret" } });
+    assert.equal(csv.status, 200);
+    const text = await csv.text();
+    assert.match(text, /ravi@example.com,RaviGoa,Panjim/);
+    assert.doesNotMatch(text, /joao@example.com/);
+
+    const query = await fetch(`${server.base}/api/admin/subscribers.csv?key=export-secret`);
+    assert.equal(query.status, 200);
+  } finally {
+    await server.close();
+  }
+});
+
+test("admin export is hidden when the key is unset", async () => {
+  const server = await listen({ adminKey: "" });
+  try {
+    const missing = await fetch(`${server.base}/api/admin/subscribers.csv?key=anything`);
+    assert.equal(missing.status, 404);
+  } finally {
+    await server.close();
+  }
+});
+
 test("a real run lands on the daily, weekly, and all-time boards", async () => {
   const server = await listen();
   try {
@@ -95,15 +175,17 @@ test("a real run lands on the daily, weekly, and all-time boards", async () => {
       body: JSON.stringify({ playerId: RAVI }),
     });
     assert.equal(started.status, 200);
+    assert.equal(started.body.simVersion, 2);
     assert.equal(typeof started.body.token, "string");
     const ridden = drive(started.body.seed, createRider());
+    assert.equal(ridden.result.finishState, "PAVLO");
     const bad = await json(`${server.base}/api/runs/submit`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         token: started.body.token,
         playerId: RAVI,
-        nickname: "Ravi",
+        username: "Ravi",
         town: "Panjim",
         score: ridden.result.score + 5000,
         finishMs: ridden.result.finishMs,
@@ -122,7 +204,7 @@ test("a real run lands on the daily, weekly, and all-time boards", async () => {
       body: JSON.stringify({
         token: started.body.token,
         playerId: RAVI,
-        nickname: "Ravi",
+        username: "Ravi",
         town: "Panjim",
         ...ridden.result,
         events: ridden.events,
@@ -141,7 +223,7 @@ test("a real run lands on the daily, weekly, and all-time boards", async () => {
       body: JSON.stringify({
         token: started.body.token,
         playerId: RAVI,
-        nickname: "Ravi",
+        username: "Ravi",
         town: "Panjim",
         ...ridden.result,
         events: ridden.events,
@@ -160,7 +242,7 @@ test("a real run lands on the daily, weekly, and all-time boards", async () => {
       body: JSON.stringify({
         token: `${forged.body.token}x`,
         playerId: MEERA,
-        nickname: "Meera",
+        username: "Meera",
         town: "Margao",
         ...ridden.result,
         events: ridden.events,
@@ -180,7 +262,7 @@ test("a real run lands on the daily, weekly, and all-time boards", async () => {
       body: JSON.stringify({
         token: crashStart.body.token,
         playerId: MEERA,
-        nickname: "Meera",
+        username: "Meera",
         town: "Margao",
         ...crashed.result,
         events: crashed.events,

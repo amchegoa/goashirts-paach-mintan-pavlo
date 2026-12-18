@@ -41,7 +41,7 @@ export function timingOk({ now, startedAt, exp, finishMs, relax }) {
   const wall = now - startedAt;
   if (finishMs < 2000) return false;
   if (wall < finishMs - 3000) return false;
-  if (wall > 200000) return false;
+  if (wall > 240000) return false;
   if (wall > finishMs * 2.4 + 8000) return false;
   return true;
 }

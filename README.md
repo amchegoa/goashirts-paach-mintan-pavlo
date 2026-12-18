@@ -2,7 +2,7 @@
 
 A mobile-first scooter dash for [goashirts](https://goashirts.com). You texted “paach mintan pavlo”. Beat Goan time to the beach shack.
 
-The shell matches the store: `#121212`, `#ffffff`, `#f5f5f5`, Poppins, Jost, and the lowercase wordmark. The road itself is Goa at golden hour.
+The shell matches the store: `#121212`, `#ffffff`, `#f5f5f5`, Poppins, Jost, and the lowercase wordmark. The road is illustrated Goa: Portuguese houses, Kadamba buses, cows, palms, and a golden-hour sea.
 
 ## Play
 
@@ -11,21 +11,35 @@ npm install
 npm start
 ```
 
-Open `http://localhost:3000`. On a phone, tap the left or right half of the road, or swipe. Honk and Susegad sit under your thumbs. On a keyboard: A/D or arrows change lane, W or Space honks, S or Shift holds Susegad.
+Open `http://localhost:3000`. Tap **Ride** to start immediately. On a phone, tap the left or right half of the road, or swipe. Swipe up, or tap **Jump**, to clear dogs, people, and potholes. Yellow-and-black speed breakers launch a super jump. Honk and Susegad sit beside Jump.
+
+On a keyboard: A/D or arrows change lane, W or Up jumps, Space honks, S or Shift holds Susegad.
+
+Every run starts with 3 hearts. A hit costs one heart and gives a short flash of Goan luck. The daily course moves through Village Lane, Panjim Market, Zuari Highway, and Beach Shack.
 
 `?embed=1` hides the announcement bar for an iframe. `?c=12345` challenges a score.
 
 ## Leaderboard
 
-Runs are scoped to the IST day (`Asia/Kolkata`). The week starts Monday IST.
+Runs are scoped to the IST day (`Asia/Kolkata`). The week starts Monday IST. The course seed refreshes at midnight IST.
 
-- `POST /api/runs/start` with `{ playerId }` returns a signed run token, the daily seed, and the server clock.
-- `POST /api/runs/submit` sends the nickname, optional Goa village, and the input log. The server replays the log against the seed, checks the clock, and stores the replayed score. Tokens are single-use.
+- `POST /api/runs/start` with `{ playerId }` returns a signed run token, the daily seed, and the server clock. No username is required to start.
+- `POST /api/runs/submit` sends the unique username, optional Goa village, and the input log. The server replays the log against the seed, checks the clock, and stores the replayed score. Tokens are single-use.
+- `GET /api/players/check-username?username=&playerId=` says whether a handle is free.
+- `POST /api/players/claim` saves a unique username, village, and an optional opted-in email.
 - `GET /api/leaderboard?period=daily|weekly|alltime&playerId=` returns the top runs plus rank and points behind the rider above.
+- `GET /api/admin/subscribers.csv` exports opted-in emails when `ADMIN_EXPORT_KEY` is set. Send the key as `x-admin-key` or `?key=`.
 
-The board starts empty. There are no seeded ghosts.
+The board starts empty. There are no seeded ghosts. A username alone is enough to appear. Email is stored only with the opt-in box ticked.
 
-No environment variables are required. The process listens on `0.0.0.0` and `PORT` (default `3000`). SQLite is created at `data/pavlo.sqlite` on boot, and a signing secret is written to `data/secret.txt` if `RUN_SECRET` is unset. Set `RUN_SECRET` in production so run tokens stay valid across restarts. Put `data/` on a persistent disk if scores should survive a redeploy.
+## Database
+
+No environment variables are required. The process listens on `0.0.0.0` and `PORT` (default `3000`).
+
+- If `DATABASE_URL` is set, the game uses PostgreSQL and creates `players`, `runs`, and `email_subscribers` on boot. Neon works with SSL.
+- If `DATABASE_URL` is unset, scores stay in SQLite at `data/pavlo.sqlite`.
+
+Set `RUN_SECRET` in production so run tokens stay valid across restarts. Set `ADMIN_EXPORT_KEY` before exporting subscribers.
 
 ## Embed on goashirts.com/pages/play
 
@@ -48,4 +62,4 @@ Wear the tee links to the [Paach Mintan Pavlo tee](https://goashirts.com/product
 npm test
 ```
 
-The sim is integer-only and shared by the browser and the server, so a submitted log replays to the same score.
+The sim is integer-only and shared by the browser and the server, so a submitted log replays to the same score. The suite checks 365 daily seeds for a clear lane.
