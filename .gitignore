@@ -1,0 +1,6 @@
+node_modules/
+data/*.sqlite
+data/*.sqlite-*
+data/secret.txt
+.DS_Store
+*.log
