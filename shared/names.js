@@ -65,6 +65,19 @@ export function cleanName(input) {
   return cleaned;
 }
 
+export function cleanUsername(input) {
+  const username = String(input ?? "").trim();
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) return "";
+  return username;
+}
+
+export function cleanEmail(input) {
+  const email = String(input ?? "").trim().toLowerCase();
+  if (email.length < 6 || email.length > 120) return "";
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) return "";
+  return email;
+}
+
 export function cleanTown(input) {
   const town = String(input ?? "").trim();
   if (!town) return "";

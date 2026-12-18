@@ -1,6 +1,6 @@
 {
   "name": "paach-mintan-pavlo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Paach Mintan Pavlo — a Goan scooter dash for goashirts.com",
@@ -12,6 +12,7 @@
     "test": "node --experimental-sqlite --disable-warning=ExperimentalWarning --test test/*.test.js"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
   }
 }

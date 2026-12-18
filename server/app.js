@@ -2,11 +2,20 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { bestRuns, openDatabase, saveRun } from "./db.js";
+import {
+  bestRuns,
+  claimPlayer,
+  findPlayer,
+  findSubscriber,
+  findUsername,
+  listSubscribers,
+  openStore,
+  saveRun,
+} from "./db.js";
 import { loadSecret, signToken, timingOk, verifyToken } from "./token.js";
 import { formatIstDay, istDateString, istWeekStart, mondayOnOrBefore } from "../shared/time.js";
 import { COURSE_MM, SIM_VERSION, TIME_BUDGET, replay, seedFromIstDate } from "../shared/sim.js";
-import { cleanName, cleanTown } from "../shared/names.js";
+import { cleanEmail, cleanTown, cleanUsername } from "../shared/names.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -44,16 +53,34 @@ function ipHash(req, secret) {
   return crypto.createHash("sha256").update(`${clientIp(req)}|${secret}`).digest("hex").slice(0, 24);
 }
 
-function boardPayload(db, period, istDate, istWeek, playerId) {
-  const rows = bestRuns(db, period, istDate, istWeek);
+function csvCell(value) {
+  const text = String(value ?? "");
+  if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+function adminKeyOk(req, expected) {
+  if (!expected) return false;
+  const header = req.headers["x-admin-key"];
+  const query = typeof req.query.key === "string" ? req.query.key : "";
+  const given = typeof header === "string" && header ? header : query;
+  if (!given) return false;
+  const left = Buffer.from(given);
+  const right = Buffer.from(expected);
+  if (left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
+}
+
+async function boardPayload(store, period, istDate, istWeek, playerId) {
+  const rows = await bestRuns(store, period, istDate, istWeek);
   const entries = rows.slice(0, 20).map((row, index) => ({
     rank: index + 1,
     nickname: row.nickname,
     town: row.town,
-    score: row.score,
-    finishMs: row.finish_ms,
+    score: Number(row.score),
+    finishMs: Number(row.finish_ms),
     finishState: row.finish_state,
-    maxCombo: row.max_combo,
+    maxCombo: Number(row.max_combo),
     you: !!playerId && row.player_id === playerId,
   }));
   let you = null;
@@ -62,9 +89,9 @@ function boardPayload(db, period, istDate, istWeek, playerId) {
     const ahead = index > 0 ? rows[index - 1] : null;
     you = {
       rank: index + 1,
-      score: rows[index].score,
-      finishMs: rows[index].finish_ms,
-      behind: ahead ? ahead.score - rows[index].score : 0,
+      score: Number(rows[index].score),
+      finishMs: Number(rows[index].finish_ms),
+      behind: ahead ? Number(ahead.score) - Number(rows[index].score) : 0,
       aheadRank: ahead ? index : null,
       aheadName: ahead ? ahead.nickname : "",
       total: rows.length,
@@ -90,20 +117,36 @@ function eventsOk(events) {
   for (const event of events) {
     if (!event || !Number.isInteger(event.f) || !Number.isInteger(event.v)) return false;
     if (event.f < last || event.f < 0 || event.f > 20000) return false;
-    if (event.v < 0 || event.v > 15) return false;
+    if (event.v < 0 || event.v > 31) return false;
     last = event.f;
   }
   return true;
 }
 
-export function createApp(options = {}) {
+async function usernameState(store, username, playerId) {
+  const cleaned = cleanUsername(username);
+  if (!cleaned) return { username: "", available: false, reason: "invalid" };
+  const owner = await findUsername(store, cleaned.toLowerCase());
+  if (!owner || (playerId && owner.player_id === playerId)) {
+    return { username: cleaned, available: true, reason: "" };
+  }
+  return { username: cleaned, available: false, reason: "taken" };
+}
+
+export async function createApp(options = {}) {
   const secret = options.secret || loadSecret(path.join(root, "data", "secret.txt"));
-  const db = openDatabase(options.dbPath || path.join(root, "data", "pavlo.sqlite"));
+  const store = await openStore({
+    dbPath: options.dbPath || path.join(root, "data", "pavlo.sqlite"),
+    databaseUrl: options.databaseUrl,
+  });
   const relaxTiming = !!options.relaxTiming;
+  const adminKey = options.adminKey ?? process.env.ADMIN_EXPORT_KEY ?? "";
   const limits = {
     startPerMin: 30,
     submitPer10Min: 80,
     playerPer10Min: 30,
+    claimPer10Min: 40,
+    checkPerMin: 60,
     ...(options.limits || {}),
   };
   const limiter = createLimiter();
@@ -138,10 +181,59 @@ export function createApp(options = {}) {
     res.json({
       ok: true,
       simVersion: SIM_VERSION,
+      db: store.kind,
       istDate,
       istWeek: istWeekStart(),
       label: formatIstDay(istDate),
     });
+  });
+
+  app.get("/api/players/check-username", async (req, res) => {
+    const ip = ipHash(req, secret);
+    if (!limiter.hit(`chk:${ip}`, 60_000, limits.checkPerMin)) return res.status(429).json({ error: "rate" });
+    const playerId = cleanPlayer(req.query.playerId);
+    const state = await usernameState(store, req.query.username, playerId);
+    res.json(state);
+  });
+
+  app.get("/api/players/me", async (req, res) => {
+    const playerId = cleanPlayer(req.query.playerId);
+    if (!playerId) return res.status(400).json({ error: "player" });
+    const player = await findPlayer(store, playerId);
+    if (!player) return res.json({ username: "", town: "", email: "" });
+    res.json({ username: player.username, town: player.town, email: player.email ? "saved" : "" });
+  });
+
+  app.post("/api/players/claim", async (req, res) => {
+    const body = req.body || {};
+    const playerId = cleanPlayer(body.playerId);
+    const username = cleanUsername(body.username);
+    const town = cleanTown(body.town);
+    const wantsEmail = body.optIn === true;
+    const email = wantsEmail ? cleanEmail(body.email) : "";
+    if (!playerId || !username) return res.status(400).json({ error: "player" });
+    if (wantsEmail && !email) return res.status(400).json({ error: "email" });
+    const ip = ipHash(req, secret);
+    if (!limiter.hit(`clm:${ip}`, 600_000, limits.claimPer10Min)) return res.status(429).json({ error: "rate" });
+
+    let claimedName = username;
+    if (email) {
+      const prior = await findSubscriber(store, email);
+      if (prior && prior.username) claimedName = prior.username;
+    }
+    const state = await usernameState(store, claimedName, playerId);
+    if (!state.available) return res.status(409).json({ error: "taken", username: state.username });
+
+    const existing = await findPlayer(store, playerId);
+    await claimPlayer(store, {
+      playerId,
+      username: state.username,
+      usernameKey: state.username.toLowerCase(),
+      town: town || existing?.town || "",
+      email: email || existing?.email || "",
+      updatedAt: Date.now(),
+    });
+    res.json({ ok: true, username: state.username, town: town || existing?.town || "" });
   });
 
   app.post("/api/runs/start", (req, res) => {
@@ -158,7 +250,7 @@ export function createApp(options = {}) {
       istDate,
       istWeek,
       startedAt,
-      exp: startedAt + 210_000,
+      exp: startedAt + 240_000,
       v: SIM_VERSION,
     };
     res.json({
@@ -173,12 +265,12 @@ export function createApp(options = {}) {
     });
   });
 
-  app.post("/api/runs/submit", (req, res) => {
+  app.post("/api/runs/submit", async (req, res) => {
     const body = req.body || {};
     const playerId = cleanPlayer(body.playerId);
-    const nickname = cleanName(body.nickname);
+    const username = cleanUsername(body.username || body.nickname);
     const town = cleanTown(body.town);
-    if (!playerId || !nickname) return res.status(400).json({ error: "player" });
+    if (!playerId || !username) return res.status(400).json({ error: "player" });
     const token = verifyToken(secret, body.token);
     if (!token || token.v !== SIM_VERSION || !Number.isInteger(token.seed)) {
       return res.status(401).json({ error: "bad token" });
@@ -188,12 +280,15 @@ export function createApp(options = {}) {
     if (!limiter.hit(`sub:${ip}`, 600_000, limits.submitPer10Min)) return res.status(429).json({ error: "rate" });
     if (!limiter.hit(`ply:${playerId}`, 600_000, limits.playerPer10Min)) return res.status(429).json({ error: "rate" });
 
+    const state = await usernameState(store, username, playerId);
+    if (!state.available) return res.status(409).json({ error: "taken" });
+
     const replayed = replay(token.seed, body.events).result;
     const now = Date.now();
     if (!timingOk({ now, startedAt: token.startedAt, exp: token.exp, finishMs: replayed.finishMs, relax: relaxTiming })) {
       return res.status(422).json({ error: "timing" });
     }
-    if (replayed.score < 0 || replayed.score > 120000 || replayed.finishMs < 2000 || replayed.finishMs > 150000) {
+    if (replayed.score < 0 || replayed.score > 200000 || replayed.finishMs < 2000 || replayed.finishMs > 160000) {
       return res.status(422).json({ error: "bounds" });
     }
     const claimedOk =
@@ -204,11 +299,27 @@ export function createApp(options = {}) {
       body.finishState === replayed.finishState;
     if (!claimedOk) return res.status(422).json({ error: "mismatch" });
 
-    const saved = saveRun(db, token.jti, {
+    const existing = await findPlayer(store, playerId);
+    try {
+      await claimPlayer(store, {
+        playerId,
+        username: state.username,
+        usernameKey: state.username.toLowerCase(),
+        town: town || existing?.town || "",
+        email: existing?.email || "",
+        updatedAt: now,
+      });
+    } catch (error) {
+      const message = String(error?.message || error);
+      if (message.includes("UNIQUE") || message.includes("duplicate key")) return res.status(409).json({ error: "taken" });
+      throw error;
+    }
+
+    const saved = await saveRun(store, token.jti, {
       id: crypto.randomUUID(),
       playerId,
-      nickname,
-      town,
+      nickname: state.username,
+      town: town || existing?.town || "",
       score: replayed.score,
       finishMs: replayed.finishMs,
       distance: replayed.distance,
@@ -222,6 +333,9 @@ export function createApp(options = {}) {
     });
     if (!saved) return res.status(409).json({ error: "used" });
 
+    const daily = await boardPayload(store, "daily", token.istDate, token.istWeek, playerId);
+    const weekly = await boardPayload(store, "weekly", token.istDate, token.istWeek, playerId);
+    const alltime = await boardPayload(store, "alltime", token.istDate, token.istWeek, playerId);
     res.json({
       ok: true,
       score: replayed.score,
@@ -231,19 +345,32 @@ export function createApp(options = {}) {
       finishState: replayed.finishState,
       reason: replayed.reason,
       rank: {
-        daily: boardPayload(db, "daily", token.istDate, token.istWeek, playerId).you,
-        weekly: boardPayload(db, "weekly", token.istDate, token.istWeek, playerId).you,
-        alltime: boardPayload(db, "alltime", token.istDate, token.istWeek, playerId).you,
+        daily: daily.you,
+        weekly: weekly.you,
+        alltime: alltime.you,
       },
     });
   });
 
-  app.get("/api/leaderboard", (req, res) => {
+  app.get("/api/leaderboard", async (req, res) => {
     const period = req.query.period === "weekly" || req.query.period === "alltime" ? req.query.period : "daily";
     const istDate = istDateString();
     const istWeek = istWeekStart();
     const playerId = cleanPlayer(req.query.playerId);
-    res.json(boardPayload(db, period, istDate, istWeek, playerId));
+    res.json(await boardPayload(store, period, istDate, istWeek, playerId));
+  });
+
+  app.get("/api/admin/subscribers.csv", async (req, res) => {
+    if (!adminKey) return res.status(404).json({ error: "missing" });
+    if (!adminKeyOk(req, adminKey)) return res.status(401).json({ error: "unauthorized" });
+    const rows = await listSubscribers(store);
+    const lines = ["email,username,town,created_at"];
+    for (const row of rows) {
+      lines.push([csvCell(row.email), csvCell(row.username), csvCell(row.town), csvCell(row.created_at)].join(","));
+    }
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", "attachment; filename=\"subscribers.csv\"");
+    res.send(`${lines.join("\n")}\n`);
   });
 
   app.use("/shared", express.static(path.join(root, "shared")));
@@ -258,6 +385,6 @@ export function createApp(options = {}) {
     return res.status(500).json({ error: "server" });
   });
 
-  app.db = db;
+  app.db = store;
   return app;
 }

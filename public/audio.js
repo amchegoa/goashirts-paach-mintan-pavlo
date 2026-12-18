@@ -144,6 +144,19 @@ export function createAudio() {
     rattle() {
       noiseBurst(0.12, 0.05, 240, 140);
     },
+    jump() {
+      tone(420, "triangle", 0.12, 0.05);
+      tone(640, "sine", 0.16, 0.04, 0.05);
+    },
+    bump() {
+      tone(180, "square", 0.1, 0.05);
+      noiseBurst(0.14, 0.07, 300, 90);
+    },
+    superJump() {
+      tone(520, "sine", 0.12, 0.06);
+      tone(780, "sine", 0.16, 0.05, 0.06);
+      tone(1040, "triangle", 0.18, 0.04, 0.12);
+    },
     jingle() {
       [523, 659, 784, 1046].forEach((freq, index) => tone(freq, "sine", 0.2, 0.06, index * 0.11));
     },
