@@ -15,7 +15,7 @@ export const CIRCUITS = [
     kerb: "laterite",
     length: 2060000,
     speed: 430,
-    signs: ["MORJIM BEACH 500 M", "ASHWEM 2 KM", "MANDREM 6 KM"],
+    signs: ["MORJIM PWD", "TURTLE BEACH RD", "SIOLIM BRIDGE", "CHAPORA 3 KM", "ASHWEM"],
   }),
   playable("mapusa", 2, "Mapusa Circuit", "Bardez", 15.5915, 73.809, "GA-03", "Mapusa Market → Bodgeshwar Temple Rd", "Easy", "Friday market stalls and the Bodgeshwar temple arch.", {
     sky: ["#8eb7d8", "#f0d2a0", "#f6e2c0"],
@@ -26,7 +26,7 @@ export const CIRCUITS = [
     kerb: "laterite",
     length: 2080000,
     speed: 445,
-    signs: ["MAPUSA 4 KM", "BODGESHWAR 1 KM", "PANAJI 13 KM"],
+    signs: ["MAPUSA MARKET", "BODGESHWAR", "PANAJI 13 KM"],
   }),
   playable("baga", 3, "Baga Circuit", "Calangute–Baga", 15.5553, 73.7517, "GA-03", "Tito's Lane & Baga Strip", "Medium", "Neon dusk, pitstop bars, roadwork barriers.", {
     sky: ["#1a1430", "#6a2a58", "#f0a060"],
@@ -37,7 +37,7 @@ export const CIRCUITS = [
     kerb: "barrier",
     length: 2180000,
     speed: 460,
-    signs: ["BAGA BEACH 500 M", "CALANGUTE 2 KM", "CANDOLIM 4 KM"],
+    signs: ["BAGA LANE", "CALANGUTE CIRCLE", "ANJUNA FLEA MKT", "VAGATOR HILL"],
   }),
   playable("panjim", 4, "Panjim Circuit", "Capital", 15.4989, 73.8278, "GA-01", "DB Marg → Fontainhas → Panjim Church", "Medium", "Fontainhas houses, Mandovi riverfront, Panjim Church.", {
     sky: ["#f08a3c", "#f6c27a", "#8ec4d4"],
@@ -48,7 +48,7 @@ export const CIRCUITS = [
     kerb: "stone",
     length: 2280000,
     speed: 475,
-    signs: ["PANJIM 12 KM", "FONTAINHAS 1 KM", "PANAJI CHURCH 400 M"],
+    signs: ["PANJIM TRAFFIC", "FONTAINHAS", "MANDOVI PROMENADE", "MIRAMAR 2 KM", "CHURCH SQUARE"],
   }),
   playable("valpoi", 5, "Valpoi Circuit", "Sattari", 15.5326, 74.1363, "GA-04", "Valpoi Ghat Road", "Hard", "Western Ghats canopy, climbs, misty falls.", {
     sky: ["#9eb8c8", "#d5e0d4", "#6f8f78"],
@@ -59,7 +59,7 @@ export const CIRCUITS = [
     kerb: "stone",
     length: 2420000,
     speed: 490,
-    signs: ["VALPOI 8 KM", "SANQUELIM 14 KM", "CHORLA 22 KM"],
+    signs: ["VALPOI GHAT", "SANQUELIM 14 KM", "CHORLA 22 KM"],
   }),
   soon(6, "arambol", "Arambol Circuit", "North Goa", 15.6869, 73.7045, "GA-03", "Easy"),
   soon(7, "ashwem", "Ashwem Circuit", "North Goa", 15.647, 73.718, "GA-03", "Easy"),

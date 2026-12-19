@@ -34,7 +34,7 @@ localStorage.setItem("ggp-player", playerId);
 
 const state = {
   circuitId: new URLSearchParams(location.search).get("circuit") || "morjim",
-  mode: "attract" as "attract" | "run" | "pitstop" | "result" | "panel",
+  mode: "attract" as "attract" | "run" | "pitstop" | "result" | "panel" | "finish",
   tee: localStorage.getItem("ggp-tee") || "patrao",
   helmet: localStorage.getItem("ggp-helmet") || "black",
   invite: localStorage.getItem("ggp-invite") === "1",
@@ -59,8 +59,13 @@ let acc = 0;
 let last = performance.now();
 let pitLeft = 6;
 let pitTimer = 0;
-const keys = { left: false, right: false, jump: false };
-let swipe: { x: number; y: number } | null = null;
+const keys = { left: false, right: false, jump: false, honk: false, tuck: false };
+let swipe: { x: number; y: number; t: number; moved: boolean } | null = null;
+const swipeQueue: ("left" | "right" | "jump")[] = [];
+let pulseClear = 0;
+let finishUntil = 0;
+let calloutUntil = 0;
+let spaceDown = 0;
 
 function teeName(id: string) {
   return TEES.find((tee) => tee.id === id)?.name || "PATRAO";
@@ -114,9 +119,25 @@ function hearts() {
   document.querySelector("#hud-progress")!.textContent = `${pct}%`;
   document.querySelector("#hud-kmh")!.textContent = String(kmhOf(run.speed));
   document.querySelector("#hud-place")!.textContent = `${run.place}/8`;
+  const heat = document.querySelector("#hud-heat");
+  if (heat) heat.textContent = run.patrao > 0 ? "PATRAO MODE" : run.z / run.length >= 0.75 ? "FINAL SPRINT!" : `HEAT x${run.heat || 1}`;
+  const horn = document.querySelector("#horn-btn");
+  horn?.classList.toggle("cool", run.honkCd > 0);
+  document.querySelector("#patrao-tint")?.classList.toggle("hidden", !(run.patrao > 0));
   const lines = document.querySelector<HTMLElement>("#speedlines")!;
-  const rush = run.boost > 0 || run.speed > 540;
-  lines.classList.toggle("on", rush && state.mode === "run");
+  const sprint = run.z / run.length >= 0.75;
+  const rush = run.boost > 0 || run.speed > 540 || sprint || run.patrao > 0;
+  lines.classList.toggle("on", rush && (state.mode === "run" || state.mode === "finish"));
+  lines.classList.toggle("sprint", sprint || run.patrao > 0);
+  if (performance.now() > calloutUntil) document.querySelector("#callout")?.classList.add("hidden");
+}
+
+function showCallout(text: string) {
+  const el = document.querySelector("#callout");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove("hidden");
+  calloutUntil = performance.now() + 2400;
 }
 
 async function startRanked() {
@@ -189,8 +210,19 @@ function markClear() {
   if (run.score > best) localStorage.setItem(`ggp-best-${state.circuitId}`, String(run.score));
 }
 
-async function finishRun() {
+function beginFinish() {
   const result = resultOf(run);
+  state.pending = result;
+  state.mode = "finish";
+  finishUntil = performance.now() + 2000;
+  if (world) world.celebrate = 2;
+  audio.cue(result.finishState === "PAVLO" ? "finish" : "bump");
+  const place = run.place === 1 ? "1ST PLACE!" : `${run.place} PLACE`;
+  showCallout(result.finishState === "PAVLO" ? `FINISH! · ${place}` : "FALYA");
+}
+
+async function finishRun() {
+  const result = state.pending || resultOf(run);
   state.pending = result;
   markClear();
   state.mode = "result";
@@ -238,7 +270,23 @@ function shiftCircuit(dir: number) {
 
 function inputNow() {
   if (state.mode === "attract") return pilot(run);
-  return { left: keys.left, right: keys.right, jump: keys.jump };
+  if (pulseClear > 0) {
+    pulseClear -= 1;
+    if (pulseClear === 0) {
+      keys.left = false;
+      keys.right = false;
+      keys.jump = false;
+      keys.honk = false;
+    }
+  } else if (swipeQueue.length && state.mode === "run") {
+    const next = swipeQueue.shift()!;
+    keys.left = next === "left";
+    keys.right = next === "right";
+    keys.jump = next === "jump";
+    pulseClear = 2;
+  }
+  if (swipe && !swipe.moved && state.mode === "run" && performance.now() - swipe.t > 180) keys.tuck = true;
+  return { left: keys.left, right: keys.right, jump: keys.jump, honk: keys.honk, tuck: keys.tuck };
 }
 
 function tick(now: number) {
@@ -272,8 +320,15 @@ function tick(now: number) {
             audio.cue("boost");
             world?.burst("boost");
           } else if (fx.k === "ramp") audio.cue("ramp");
-          else if (fx.k === "near") audio.cue("near");
-          else if (fx.k === "bump" || fx.k === "crash") audio.cue("bump");
+          else if (fx.k === "near") {
+            audio.cue("near");
+            world?.burst("pickup");
+            showCallout("NEAR MISS! +50");
+          } else if (fx.k === "bump" || fx.k === "crash") audio.cue("bump");
+          else if (fx.k === "cutmar" || fx.k === "turbo" || fx.k === "honk" || fx.k === "patrao" || fx.k === "smash" || fx.k === "sprint" || fx.k === "clear" || fx.k === "coin") {
+            audio.cue(fx.k);
+            if (fx.k !== "honk") showCallout((fx as { text?: string }).text || fx.k.toUpperCase());
+          }
         }
       }
       if (run.fx.some((fx: { k: string }) => fx.k === "pitstop") && state.mode === "run") openPitstop();
@@ -281,15 +336,21 @@ function tick(now: number) {
       acc -= 1 / 60;
       if (run.state !== "run") break;
     }
-    world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost);
+    world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost, { tuck: run.tucking, patrao: run.patrao > 0, drafting: run.drafting, invuln: run.invuln });
     world.render(now);
     audio.tick(Number(document.querySelector("#hud-kmh")?.textContent || 0), state.mode === "run" && run.state === "run", dt);
     if (state.mode === "run") hearts();
-    if (run.state !== "run" && state.mode === "run") finishRun();
+    if (run.state !== "run" && state.mode === "run") beginFinish();
     if (run.state !== "run" && state.mode === "attract") {
       run = createRun(state.circuitId, state.seed || 1);
       pilot = createAutopilot();
     }
+  } else if (world && state.mode === "finish") {
+    const coast = Math.min(1, Math.max(0, 1 - (finishUntil - now) / 2000));
+    world.sync(Math.min(run.length + 18000, run.z + coast * 16000), run.laneMilli, 0, run.obstacles, Math.max(80, run.speed * (1 - coast)), 0, { patrao: false, drafting: false, invuln: 0 });
+    world.render(now);
+    hearts();
+    if (now >= finishUntil) void finishRun();
   } else if (world) {
     if (state.mode === "pitstop") world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost);
     world.render(now);
@@ -307,7 +368,11 @@ function onSwipeEnd(x: number, y: number) {
   if (!swipe) return;
   const dx = x - swipe.x;
   const dy = y - swipe.y;
+  const held = performance.now() - swipe.t;
+  const tucked = keys.tuck;
   swipe = null;
+  keys.tuck = false;
+  if (tucked || held > 180) return;
   if (Math.hypot(dx, dy) < 28) return;
   if (state.mode === "attract") {
     if (Math.abs(dy) > Math.abs(dx)) shiftCircuit(dy < 0 ? 1 : -1);
@@ -315,17 +380,8 @@ function onSwipeEnd(x: number, y: number) {
     return;
   }
   if (state.mode !== "run") return;
-  if (Math.abs(dx) > Math.abs(dy)) {
-    if (dx < 0) pulse("left");
-    else pulse("right");
-  } else if (dy < 0) pulse("jump");
-}
-
-function pulse(which: "left" | "right" | "jump") {
-  keys[which] = true;
-  window.setTimeout(() => {
-    keys[which] = false;
-  }, 220);
+  if (Math.abs(dx) > Math.abs(dy)) swipeQueue.push(dx < 0 ? "left" : "right");
+  else if (dy < 0) swipeQueue.push("jump");
 }
 
 function fillGarage() {
@@ -537,20 +593,47 @@ document.querySelector("#invite-form")!.addEventListener("submit", async (event)
 window.addEventListener("keydown", (event) => {
   if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") keys.left = true;
   if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") keys.right = true;
-  if (event.key === "ArrowUp" || event.key === " " || event.key === "w" || event.key === "W") {
+  if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") {
     keys.jump = true;
     event.preventDefault();
+  }
+  if (event.key === " " || event.key === "ArrowDown" || event.key === "s" || event.key === "S") {
+    spaceDown = performance.now();
+    window.setTimeout(() => {
+      if (spaceDown && performance.now() - spaceDown >= 180) keys.tuck = true;
+    }, 180);
+    event.preventDefault();
+  }
+  if (event.key === "h" || event.key === "H") {
+    keys.honk = true;
+    pulseClear = 2;
   }
   if (state.mode === "attract" && (event.key === "Enter" || event.key === "ArrowLeft" || event.key === "ArrowRight")) startRanked();
 });
 window.addEventListener("keyup", (event) => {
   if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") keys.left = false;
   if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") keys.right = false;
-  if (event.key === "ArrowUp" || event.key === " " || event.key === "w" || event.key === "W") keys.jump = false;
+  if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") keys.jump = false;
+  if (event.key === " " || event.key === "ArrowDown" || event.key === "s" || event.key === "S") {
+    if (!keys.tuck && performance.now() - spaceDown < 180) swipeQueue.push("jump");
+    keys.tuck = false;
+    spaceDown = 0;
+  }
 });
 canvas.addEventListener("pointerdown", (event) => {
   audio.unlock();
-  swipe = { x: event.clientX, y: event.clientY };
+  swipe = { x: event.clientX, y: event.clientY, t: performance.now(), moved: false };
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!swipe) return;
+  if (Math.hypot(event.clientX - swipe.x, event.clientY - swipe.y) > 18) swipe.moved = true;
+});
+document.querySelector("#horn-btn")?.addEventListener("pointerdown", (event) => {
+  event.stopPropagation();
+  audio.unlock();
+  if (state.mode !== "run" || run.honkCd > 0) return;
+  keys.honk = true;
+  pulseClear = 2;
 });
 document.querySelector("#play-btn")?.addEventListener("pointerdown", () => audio.unlock());
 const muteBtn = document.querySelector<HTMLButtonElement>("#mute-btn");
