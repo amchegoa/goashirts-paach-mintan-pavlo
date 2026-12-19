@@ -5,6 +5,9 @@ import { applyPitstop, bitsOf, createRun, kmhOf, resultOf, step } from "../share
 import { GarageView } from "./garage";
 import { mountGoaMap, refreshGoaMap } from "./map";
 import { CircuitWorld } from "./world";
+import { RideAudio } from "./audio";
+import { setPaintedFacade } from "./models";
+import { loadPaintedTextures, type PaintedTextures } from "./textures";
 import "./style.css";
 
 type Circuit = ReturnType<typeof circuitById>;
@@ -37,6 +40,10 @@ const state = {
 };
 
 let world: CircuitWorld | null = null;
+let painted: PaintedTextures | null = null;
+const audio = new RideAudio();
+let lastLaneTarget = 0;
+let lastPlace = 8;
 let garage: GarageView | null = null;
 let run = createRun(state.circuitId, 1);
 let pilot = createAutopilot();
@@ -81,7 +88,7 @@ function showAttract() {
 function mountCircuit(id: string) {
   state.circuitId = id;
   world?.dispose();
-  world = new CircuitWorld(canvas, circuitById(id), teeName(state.tee), state.helmet);
+  world = new CircuitWorld(canvas, circuitById(id), teeName(state.tee), state.helmet, painted);
   run = createRun(id, state.seed || 1);
   pilot = createAutopilot();
   state.mode = "attract";
@@ -243,6 +250,24 @@ function tick(now: number) {
         }
       }
       step(run, input);
+      if (state.mode === "run") {
+        if (run.targetLane !== lastLaneTarget) audio.cue("lane");
+        lastLaneTarget = run.targetLane;
+        if (run.place < lastPlace) {
+          audio.cue("pickup");
+          world?.burst("pickup");
+        }
+        lastPlace = run.place;
+        for (const fx of run.fx as { k: string }[]) {
+          if (fx.k === "jump") audio.cue("jump");
+          else if (fx.k === "boost") {
+            audio.cue("boost");
+            world?.burst("boost");
+          } else if (fx.k === "ramp") audio.cue("ramp");
+          else if (fx.k === "near") audio.cue("near");
+          else if (fx.k === "bump" || fx.k === "crash") audio.cue("bump");
+        }
+      }
       if (run.fx.some((fx: { k: string }) => fx.k === "pitstop") && state.mode === "run") openPitstop();
       run.fx = [];
       acc -= 1 / 60;
@@ -250,6 +275,7 @@ function tick(now: number) {
     }
     world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost);
     world.render(now);
+    audio.tick(Number(document.querySelector("#hud-kmh")?.textContent || 0), state.mode === "run" && run.state === "run", dt);
     if (state.mode === "run") hearts();
     if (run.state !== "run" && state.mode === "run") finishRun();
     if (run.state !== "run" && state.mode === "attract") {
@@ -515,8 +541,20 @@ window.addEventListener("keyup", (event) => {
   if (event.key === "ArrowUp" || event.key === " " || event.key === "w" || event.key === "W") keys.jump = false;
 });
 canvas.addEventListener("pointerdown", (event) => {
+  audio.unlock();
   swipe = { x: event.clientX, y: event.clientY };
 });
+document.querySelector("#play-btn")?.addEventListener("pointerdown", () => audio.unlock());
+const muteBtn = document.querySelector<HTMLButtonElement>("#mute-btn");
+if (muteBtn) {
+  muteBtn.textContent = audio.muted ? "×" : "♪";
+  muteBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    audio.unlock();
+    audio.setMuted(!audio.muted);
+    muteBtn.textContent = audio.muted ? "×" : "♪";
+  });
+}
 window.addEventListener("pointerup", (event) => onSwipeEnd(event.clientX, event.clientY));
 window.addEventListener("resize", () => {
   world?.resize();
@@ -544,6 +582,12 @@ async function boot() {
     }
   } catch {
     /* instant play does not wait on the network */
+  }
+  try {
+    painted = await loadPaintedTextures();
+    setPaintedFacade(painted.fontainhas);
+  } catch {
+    painted = null;
   }
   const requested = circuitById(state.circuitId);
   mountCircuit(requested.playable ? requested.id : "morjim");
