@@ -115,7 +115,12 @@ export function routePoint(circuit, t) {
     return { x: Math.sin(u * Math.PI * 4.4) * 22 + Math.sin(u * Math.PI * 9) * 6, y: 2 + Math.sin(u * 8) * 0.4, z };
   }
   if (circuit.id === "baga") {
-    const chicane = u > 0.42 && u < 0.62 ? Math.sin(((u - 0.42) / 0.2) * Math.PI * 2) * 16 : 0;
+    let chicane = 0;
+    if (u > 0.34 && u < 0.7) {
+      const w = Math.sin(((u - 0.34) / 0.36) * Math.PI);
+      const phase = ((u - 0.34) / 0.36) * Math.PI * 2;
+      chicane = Math.sin(phase) * 11 * w;
+    }
     return { x: chicane + Math.sin(u * Math.PI * 1.2) * 6, y: 1.4, z };
   }
   if (circuit.id === "panjim") {

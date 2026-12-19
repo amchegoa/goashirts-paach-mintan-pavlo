@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { routePoint } from "../shared/circuits.js";
-import { makeBillboard, makeHouse, makeJungleTree, makeObstacle, makePalm, makePitstopArch, makeScooter, makeShack } from "./models";
+import { makeBillboard, makeCheckpointGantry, makeHouse, makeJungleTree, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack } from "./models";
 import { asphaltTexture, fallTexture, grassTexture, sandTexture, signTexture, tileTexture, waterTexture } from "./textures";
 
 type Circuit = {
@@ -17,15 +17,16 @@ type Circuit = {
   signs: string[];
 };
 
-type Obstacle = { id: number; kind: string; z: number; lane: number };
+type Obstacle = { id: number; kind: string; z: number; lane: number; depth?: number };
 type Sample = { x: number; y: number; z: number; tx: number; tz: number; rx: number; rz: number };
 
-const ROAD_HALF = 2.35;
-const KERB_OUT = 2.85;
+const ROAD_HALF = 2.42;
+const KERB_OUT = 2.92;
 const WALK_OUT = 4.6;
 const LANE_M = 1.15;
-const BACK_M = 36;
-const AHEAD_M = 18;
+const BACK_M = 42;
+const AHEAD_M = 22;
+const JUMP_SCALE = 3400;
 
 function rawPoint(circuit: Circuit, t: number) {
   return routePoint(circuit, Math.max(0, Math.min(1, t)));
@@ -51,7 +52,7 @@ function sampleMeters(circuit: Circuit, meters: number): Sample {
     x += tx * (meters - lengthM);
     z += tz * (meters - lengthM);
   }
-  return { x, y: point.y, z, tx, tz, rx: tz, rz: -tx };
+  return { x, y: point.y, z, tx, tz, rx: -tz, rz: tx };
 }
 
 function offset(point: Sample, side: number, y = 0) {
@@ -68,7 +69,7 @@ function ribbon(
   const lengthM = circuit.length / 1000;
   const start = -BACK_M;
   const end = lengthM + AHEAD_M;
-  const steps = Math.ceil((end - start) / 2.4);
+  const steps = Math.ceil((end - start) / 1.0);
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -108,11 +109,11 @@ function kerbMesh(circuit: Circuit, side: number) {
   const lengthM = circuit.length / 1000;
   const start = -BACK_M;
   const end = lengthM + AHEAD_M;
-  const steps = Math.ceil((end - start) / 1.15);
+  const steps = Math.ceil((end - start) / 0.9);
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
-  const inner = side * ROAD_HALF;
+  const inner = side * (ROAD_HALF - 0.08);
   const outer = side * KERB_OUT;
   const laterite = circuit.kerb === "laterite";
   for (let i = 0; i <= steps; i++) {
@@ -149,11 +150,13 @@ function laneDashes(circuit: Circuit, side: number) {
   const group = new THREE.Group();
   const lengthM = circuit.length / 1000;
   for (let meters = -BACK_M; meters < lengthM + AHEAD_M; meters += 6) {
-    const point = sampleMeters(circuit, meters);
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 2.4), new THREE.MeshBasicMaterial({ color: 0xf4f4f4 }));
-    dash.position.copy(offset(point, side, 0.12));
-    dash.rotation.y = Math.atan2(point.tx, point.tz);
-    group.add(dash);
+    for (let piece = 0; piece < 4; piece++) {
+      const point = sampleMeters(circuit, meters + piece * 0.55);
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.5), new THREE.MeshBasicMaterial({ color: 0xf4f4f4 }));
+      dash.position.copy(offset(point, side, 0.12));
+      dash.rotation.y = Math.atan2(point.tx, point.tz);
+      group.add(dash);
+    }
   }
   return group;
 }
@@ -394,11 +397,15 @@ export class CircuitWorld {
     if (circuit.id === "baga") this.bagaNeon();
 
     for (const metres of [36, circuit.length / 2000]) {
-      const pit = makePitstopArch();
       const pitPoint = sampleMeters(circuit, metres);
-      pit.position.copy(offset(pitPoint, 7.4, 0.05));
-      pit.lookAt(pitPoint.x, pit.position.y, pitPoint.z);
-      this.scene.add(pit);
+      const gantry = makeCheckpointGantry(metres < 40 ? "CHECKPOINT" : "PITSTOP");
+      gantry.position.copy(offset(pitPoint, 0, 0));
+      gantry.rotation.y = Math.atan2(pitPoint.tx, pitPoint.tz);
+      this.scene.add(gantry);
+      const bay = makePitstopBay();
+      bay.position.copy(offset(pitPoint, 7.6, 0));
+      bay.rotation.y = Math.atan2(pitPoint.tx, pitPoint.tz);
+      this.scene.add(bay);
     }
   }
 
@@ -579,19 +586,23 @@ export class CircuitWorld {
   sync(zMm: number, laneMilli: number, jumpY: number, obstacles: Obstacle[]) {
     const point = sampleMeters(this.circuit, zMm / 1000);
     const lane = (laneMilli / 1000) * LANE_M;
-    this.scooter.position.copy(offset(point, lane, 0.04 + jumpY / 420));
+    const hop = jumpY / JUMP_SCALE;
+    this.scooter.position.copy(offset(point, lane, 0.04 + hop));
     this.scooter.rotation.y = Math.atan2(point.tx, point.tz);
     const rider = this.scooter.userData.rider as THREE.Group;
-    const lean = THREE.MathUtils.clamp((laneMilli - this.lastLane) * 0.01, -0.28, 0.28);
-    rider.rotation.z = THREE.MathUtils.lerp(rider.rotation.z, -lean - (laneMilli / 1000) * 0.08, 0.2);
+    const lean = THREE.MathUtils.clamp((laneMilli - this.lastLane) * 0.012, -0.32, 0.32);
+    const bank = lean + (laneMilli / 1000) * 0.1;
+    this.scooter.rotation.z = THREE.MathUtils.lerp(this.scooter.rotation.z, bank, 0.22);
+    rider.rotation.z = THREE.MathUtils.lerp(rider.rotation.z, bank * 0.55, 0.22);
     this.lastLane = laneMilli;
 
-    const camBack = offset(point, lane * 0.2, 2.85);
-    camBack.x -= point.tx * 6.8;
-    camBack.z -= point.tz * 6.8;
+    const portrait = this.camera.aspect < 0.8;
+    const camBack = offset(point, lane * 0.2, (portrait ? 2.7 : 2.85) + hop * 0.38);
+    camBack.x -= point.tx * (portrait ? 7.4 : 6.8);
+    camBack.z -= point.tz * (portrait ? 7.4 : 6.8);
     if (this.camera.position.lengthSq() < 0.01) this.camera.position.copy(camBack);
     else this.camera.position.lerp(camBack, 0.28);
-    const look = offset(point, lane * 0.12, 1.35);
+    const look = offset(point, lane * 0.12, 1.2 + hop * 0.72);
     look.x += point.tx * 12;
     look.z += point.tz * 12;
     this.camera.lookAt(look);
@@ -610,8 +621,14 @@ export class CircuitWorld {
         this.scene.add(mesh);
       }
       const op = sampleMeters(this.circuit, item.z / 1000);
-      mesh.position.copy(offset(op, item.lane * LANE_M, 0.04));
+      mesh.position.copy(offset(op, item.lane * LANE_M, item.kind === "pothole" ? 0.02 : 0.04));
       mesh.rotation.y = Math.atan2(op.tx, op.tz);
+      const tail = item.z + ((item.depth ?? 2200) >> 1);
+      mesh.visible = tail > zMm - 700;
+      const wheels = mesh.userData.spin as THREE.Object3D[] | undefined;
+      if (wheels) {
+        for (const wheel of wheels) wheel.rotation.x += 0.18;
+      }
     }
     for (const [id, mesh] of this.obstacles) {
       if (!seen.has(id)) {
@@ -626,7 +643,25 @@ export class CircuitWorld {
     const height = window.innerHeight;
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / Math.max(1, height);
+    this.camera.fov = this.camera.aspect < 0.8 ? 62 : 56;
     this.camera.updateProjectionMatrix();
+  }
+
+  screenState() {
+    const width = this.renderer.domElement.clientWidth || window.innerWidth;
+    const height = this.renderer.domElement.clientHeight || window.innerHeight;
+    const body = this.scooter.position.clone().project(this.camera);
+    const helmet = this.scooter.position.clone();
+    helmet.y += 1.7;
+    helmet.project(this.camera);
+    const feet = this.scooter.position.clone();
+    feet.y -= 0.05;
+    feet.project(this.camera);
+    const toScreen = (point: THREE.Vector3) => ({
+      x: (point.x * 0.5 + 0.5) * width,
+      y: (-point.y * 0.5 + 0.5) * height,
+    });
+    return { body: toScreen(body), helmet: toScreen(helmet), feet: toScreen(feet), width, height };
   }
 
   render(time = 0) {

@@ -9,14 +9,6 @@ import "./style.css";
 
 type Circuit = ReturnType<typeof circuitById>;
 
-// On GitHub Pages the API lives on Render; elsewhere it is same-origin.
-const API_BASE = /(^|\.)github\.io$/.test(location.hostname) ? "https://goashirts-paach-mintan-pavlo.onrender.com" : "";
-function apiFetch(path: string, init: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  return fetch(API_BASE + path, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
-}
-
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
 const attract = document.querySelector<HTMLElement>("#attract")!;
 const hud = document.querySelector<HTMLElement>("#hud")!;
@@ -111,7 +103,7 @@ async function startRanked() {
   const circuit = circuitById(state.circuitId);
   if (!circuit.playable) return;
   try {
-    const response = await apiFetch("/api/ggp/runs/start", {
+    const response = await fetch("/api/ggp/runs/start", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ playerId, circuitId: circuit.id }),
@@ -199,7 +191,7 @@ async function submitRun() {
   if (!state.pending || !state.token) return;
   const username = localStorage.getItem("ggp-username") || "";
   try {
-    await apiFetch("/api/ggp/runs/submit", {
+    await fetch("/api/ggp/runs/submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -260,6 +252,7 @@ function tick(now: number) {
       pilot = createAutopilot();
     }
   } else if (world) {
+    if (state.mode === "pitstop") world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles);
     world.render(now);
   }
 
@@ -293,7 +286,7 @@ function pulse(which: "left" | "right" | "jump") {
   keys[which] = true;
   window.setTimeout(() => {
     keys[which] = false;
-  }, 80);
+  }, 220);
 }
 
 function fillGarage() {
@@ -408,7 +401,7 @@ async function fillBoard(scope: "season" | "circuit") {
   you.textContent = "Loading";
   try {
     const query = new URLSearchParams({ scope, circuitId: state.circuitId, playerId });
-    const response = await apiFetch(`/api/ggp/leaderboard?${query}`);
+    const response = await fetch(`/api/ggp/leaderboard?${query}`);
     const body = await response.json();
     if (!body.entries?.length) you.textContent = "The board is open. Finish a circuit and claim a name.";
     else you.textContent = body.you ? `You are #${body.you.rank}` : "";
@@ -460,7 +453,7 @@ document.querySelector("#claim-form")!.addEventListener("submit", async (event) 
   const optIn = (document.querySelector<HTMLInputElement>("#claim-opt")!).checked;
   const msg = document.querySelector("#claim-msg")!;
   try {
-    const response = await apiFetch("/api/ggp/players/claim", {
+    const response = await fetch("/api/ggp/players/claim", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ playerId, username, email, optIn }),
@@ -483,7 +476,7 @@ document.querySelector("#invite-form")!.addEventListener("submit", async (event)
   const code = (document.querySelector<HTMLInputElement>("#invite-input")!).value.trim().toUpperCase();
   const msg = document.querySelector("#invite-msg")!;
   try {
-    const response = await apiFetch("/api/ggp/invite/redeem", {
+    const response = await fetch("/api/ggp/invite/redeem", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ playerId, code }),
@@ -519,7 +512,7 @@ window.addEventListener("keyup", (event) => {
 canvas.addEventListener("pointerdown", (event) => {
   swipe = { x: event.clientX, y: event.clientY };
 });
-canvas.addEventListener("pointerup", (event) => onSwipeEnd(event.clientX, event.clientY));
+window.addEventListener("pointerup", (event) => onSwipeEnd(event.clientX, event.clientY));
 window.addEventListener("resize", () => {
   world?.resize();
   garage?.resize();
@@ -527,7 +520,7 @@ window.addEventListener("resize", () => {
 
 async function boot() {
   try {
-    const response = await apiFetch("/api/ggp/session", {
+    const response = await fetch("/api/ggp/session", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ playerId }),
@@ -553,7 +546,8 @@ async function boot() {
 }
 
 if (new URLSearchParams(location.search).get("qa") === "1") {
-  (window as unknown as { __ggp?: () => typeof run }).__ggp = () => run;
+  (window as unknown as { __ggp?: () => typeof run; __ggpView?: () => ReturnType<CircuitWorld["screenState"]> | null }).__ggp = () => run;
+  (window as unknown as { __ggpView?: () => ReturnType<CircuitWorld["screenState"]> | null }).__ggpView = () => world?.screenState() ?? null;
 }
 boot();
 hud.classList.remove("hidden");

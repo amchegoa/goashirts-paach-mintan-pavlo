@@ -163,21 +163,6 @@ export async function createApp(options = {}) {
     next();
   });
 
-  // CORS for the GitHub Pages frontend (public game API only; admin routes excluded).
-  const CORS_ORIGINS = new Set(["https://amchegoa.github.io"]);
-  app.use("/api", (req, res, next) => {
-    const origin = req.headers.origin;
-    if (origin && CORS_ORIGINS.has(origin) && !req.path.startsWith("/admin")) {
-      res.setHeader("Access-Control-Allow-Origin", origin);
-      res.setHeader("Vary", "Origin");
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "content-type");
-      res.setHeader("Access-Control-Max-Age", "86400");
-      if (req.method === "OPTIONS") return res.status(204).end();
-    }
-    next();
-  });
-
   app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
