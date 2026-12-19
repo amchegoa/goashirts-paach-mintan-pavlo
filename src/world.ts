@@ -1,7 +1,10 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { routePoint } from "../shared/circuits.js";
 import { makeBillboard, makeBloom, makeBunting, makeCheckpointGantry, makeHouse, makeJungleTree, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack } from "./models";
-import { asphaltTexture, fallTexture, grassTexture, lateriteTexture, sandTexture, signTexture, tileTexture, waterTexture } from "./textures";
+import { fallTexture, grassTexture, sandTexture, signTexture, tileTexture, type PaintedTextures } from "./textures";
 
 type Circuit = {
   id: string;
@@ -75,6 +78,7 @@ function ribbon(
   outer: number,
   y: number,
   material: THREE.Material,
+  tileMeters = 0,
 ) {
   const lengthM = circuit.length / 1000;
   const start = -BACK_M;
@@ -89,7 +93,8 @@ function ribbon(
     const a = offset(point, inner, y);
     const b = offset(point, outer, y);
     positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
-    uvs.push(0, meters / 8, 1, meters / 8);
+    if (tileMeters > 0) uvs.push(inner / tileMeters, meters / tileMeters, outer / tileMeters, meters / tileMeters);
+    else uvs.push(0, meters / 8, 1, meters / 8);
     if (i < steps) {
       const k = i * 2;
       indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
@@ -106,13 +111,13 @@ function ribbon(
 }
 
 function surface(color: number, map?: THREE.Texture, extras: THREE.MeshStandardMaterialParameters = {}) {
-  const { roughness: _rough, metalness: _metal, ...rest } = extras;
-  return new THREE.MeshToonMaterial({
+  return new THREE.MeshStandardMaterial({
     color,
     map,
-    gradientMap: TOON,
+    roughness: 0.86,
+    metalness: 0.04,
     side: THREE.DoubleSide,
-    ...rest,
+    ...extras,
   });
 }
 
@@ -267,59 +272,88 @@ export class CircuitWorld {
   private shake = 0;
   private horizon = new THREE.Group();
   private sparks: THREE.Mesh[] = [];
+  private painted: PaintedTextures | null;
+  private sun = new THREE.DirectionalLight(0xffe0b0, 2.1);
+  private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private motes: THREE.Points | null = null;
+  private petals: THREE.Points | null = null;
+  private spray: THREE.Points | null = null;
+  private bursts: { mesh: THREE.Mesh; life: number }[] = [];
+  private wasAir = false;
+  private landBounce = 0;
+  private lastPlace = 8;
+  private skyDome: THREE.Object3D | null = null;
 
-  constructor(canvas: HTMLCanvasElement, circuit: Circuit, tee: string, helmet: string) {
+  constructor(canvas: HTMLCanvasElement, circuit: Circuit, tee: string, helmet: string, painted: PaintedTextures | null = null) {
     this.canvas = canvas;
     this.circuit = circuit;
+    this.painted = painted;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     this.scooter = makeScooter(circuit.rto.replace("-", " "), tee, helmet);
     this.build();
+    this.setupBloom();
     this.resize();
   }
 
   private build() {
     const circuit = this.circuit;
-    this.scene.fog = new THREE.Fog(circuit.fog, 70, 320);
-    this.scene.background = new THREE.Color(circuit.sky[1]);
-    this.scene.add(skyDome(circuit));
-    this.scene.add(new THREE.HemisphereLight(0xfff4e4, 0x6a5a48, 1.05));
-    const sun = new THREE.DirectionalLight(circuit.id === "baga" ? 0xffc8a0 : 0xfff1d2, 1.3);
-    sun.position.set(-18, 32, 12);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    this.scene.add(sun);
+    this.scene.fog = new THREE.FogExp2(circuit.id === "baga" ? 0x3a2448 : 0xe8b888, 0.0042);
+    this.scene.background = new THREE.Color(circuit.id === "baga" ? 0x2a1838 : 0xf0a060);
+    this.scene.add(this.painted ? this.paintedSky() : skyDome(circuit));
+    this.scene.add(new THREE.HemisphereLight(0xffe2c4, 0x6a4a38, 0.85));
+    this.sun.color.set(circuit.id === "baga" ? 0xffc8a0 : 0xffd2a0);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.camera.near = 2;
+    this.sun.shadow.camera.far = 80;
+    this.sun.shadow.camera.left = -28;
+    this.sun.shadow.camera.right = 28;
+    this.sun.shadow.camera.top = 28;
+    this.sun.shadow.camera.bottom = -28;
+    this.sun.shadow.bias = -0.0008;
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
 
-    const groundMap = circuit.id === "valpoi" ? grassTexture() : circuit.id === "morjim" ? sandTexture() : circuit.id === "baga" ? tileTexture(circuit.ground, "#00000022") : lateriteTexture();
+    const groundMap = this.painted?.laterite || (circuit.id === "valpoi" ? grassTexture() : circuit.id === "morjim" ? sandTexture() : tileTexture(circuit.ground, "#00000022"));
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), surface(0xffffff, groundMap));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = circuit.id === "valpoi" ? -10 : -0.08;
+    ground.receiveShadow = true;
     this.scene.add(ground);
-    this.scene.add(ribbon(circuit, -42, 42, -0.22, surface(0xffffff, groundMap)));
+    this.scene.add(ribbon(circuit, -42, 42, -0.22, surface(0xffffff, this.painted?.foliage || groundMap)));
 
-    if (circuit.sea) {
-      this.water = waterTexture();
-      const sea = new THREE.MeshBasicMaterial({ map: this.water, color: 0x7ec8de, side: THREE.DoubleSide });
-      this.scene.add(ribbon(circuit, -78, -5.6, 0.02, sea));
-      this.scene.add(ribbon(circuit, -6.4, -5.15, 0.05, new THREE.MeshBasicMaterial({ color: 0xf7f4ea, side: THREE.DoubleSide })));
+    if (circuit.sea || circuit.id === "panjim" || circuit.id === "morjim") {
+      this.water = this.painted?.ocean || null;
+      const sea = new THREE.MeshBasicMaterial({
+        map: this.water || undefined,
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+      });
+      const inner = circuit.id === "panjim" ? -48 : -78;
+      const outer = circuit.id === "panjim" ? -13.2 : -5.6;
+      this.scene.add(ribbon(circuit, inner, outer, 0.02, sea, 7));
+      this.scene.add(ribbon(circuit, outer - 0.45, outer - 0.05, 0.05, new THREE.MeshBasicMaterial({ color: 0xf7f4ea, side: THREE.DoubleSide })));
     }
 
-    const roadRough = circuit.id === "baga" ? 0.28 : 0.82;
-    const roadMetal = circuit.id === "baga" ? 0.22 : 0.04;
-    const road = ribbon(circuit, -ROAD_HALF, ROAD_HALF, 0.08, surface(0xffffff, asphaltTexture(), { roughness: roadRough, metalness: roadMetal }));
+    const roadMap = this.painted?.asphalt;
+    const road = ribbon(circuit, -ROAD_HALF, ROAD_HALF, 0.08, surface(0xffffff, roadMap, { roughness: 0.72, metalness: 0.08 }));
     this.scene.add(road);
     this.scene.add(laneDashes(circuit, -1.15));
     this.scene.add(laneDashes(circuit, 1.15));
     this.scene.add(kerbMesh(circuit, -1));
     this.scene.add(kerbMesh(circuit, 1));
-    const walkMap = circuit.id === "morjim" ? sandTexture() : circuit.id === "valpoi" ? grassTexture() : tileTexture("#d9d0c2", "#c8bba8");
+    const walkMap = this.painted?.laterite || (circuit.id === "morjim" ? sandTexture() : circuit.id === "valpoi" ? grassTexture() : tileTexture("#d9d0c2", "#c8bba8"));
     this.scene.add(ribbon(circuit, -WALK_OUT, -KERB_OUT, 0.16, surface(0xffffff, walkMap)));
     this.scene.add(ribbon(circuit, KERB_OUT, WALK_OUT, 0.16, surface(0xffffff, walkMap)));
 
-    if (circuit.id === "morjim" || circuit.id === "panjim") {
+    if (!this.painted && (circuit.id === "morjim" || circuit.id === "panjim")) {
       const sunAt = sampleMeters(circuit, 86);
       const sunPos = offset(sunAt, 6, 30);
       const glow = new THREE.Mesh(
@@ -334,10 +368,15 @@ export class CircuitWorld {
       sun.position.copy(sunPos);
       this.scene.add(glow, sun);
     }
-    this.hills();
-    this.buildHorizon();
+    if (!this.painted) this.hills();
+    if (!this.painted) this.buildHorizon();
     this.buildSparks();
+    this.buildMotes();
+    this.buildPetals();
+    this.buildSpray();
+    this.buildBursts();
     this.dress();
+    this.setPieces();
     this.scooter.traverse((node) => {
       if (node instanceof THREE.Mesh) node.castShadow = true;
     });
@@ -387,6 +426,9 @@ export class CircuitWorld {
         palm.scale.setScalar(1.45);
         const palmSide = circuit.sea ? (houseIndex % 3 === 0 ? 1 : -1) : side;
         palm.position.copy(offset(point, palmSide * (circuit.sea ? 6.6 : 6.1)));
+        palm.traverse((node) => {
+          if (node instanceof THREE.Mesh) node.castShadow = true;
+        });
         this.scene.add(palm);
         this.palms.push(palm);
         this.scenery.push({ node: palm, z: metre });
@@ -398,8 +440,9 @@ export class CircuitWorld {
         }
       }
       if (circuit.houses !== "ghat") {
+        const houseTint = [0xfff1dc, 0xffe0d2, 0xe7f0ff, 0xfff8ee, 0xffe8c8][houseIndex % 5];
         const house = makeHouse(
-          colors[houseIndex % colors.length],
+          this.painted ? houseTint : colors[houseIndex % colors.length],
           circuit.houses === "fontainhas",
           circuit.houses === "fontainhas" ? "#3d4f9a" : circuit.houses === "strip" ? "#1a1a1a" : "#2f6b45",
         );
@@ -409,6 +452,12 @@ export class CircuitWorld {
         const at = offset(point, circuit.id === "panjim" ? panjimSide : houseSide * 10.2);
         house.position.copy(at);
         house.lookAt(point.x, at.y, point.z);
+        house.traverse((node) => {
+          if (node instanceof THREE.Mesh) {
+            node.castShadow = true;
+            node.receiveShadow = true;
+          }
+        });
         this.scene.add(house);
         this.scenery.push({ node: house, z: metre });
       } else {
@@ -517,8 +566,8 @@ export class CircuitWorld {
 
   private panjimLandmarks() {
     const riverPoint = sampleMeters(this.circuit, 96);
-    this.water = this.water || waterTexture();
-    const river = ribbon(this.circuit, -48, -13.2, 0.02, new THREE.MeshBasicMaterial({ map: this.water, color: 0x4fd0cc, side: THREE.DoubleSide }));
+    this.water = this.water || this.painted?.ocean || null;
+    const river = ribbon(this.circuit, -48, -13.2, 0.02, new THREE.MeshBasicMaterial({ map: this.painted?.ocean || this.water || undefined, color: 0xffffff, side: THREE.DoubleSide }), 7);
     this.scene.add(ribbon(this.circuit, -13.5, -12.9, 0.07, new THREE.MeshBasicMaterial({ color: 0xf7f4ea, side: THREE.DoubleSide })));
     this.scene.add(river);
     const rail = new THREE.MeshLambertMaterial({ color: 0xf4f1ea });
@@ -632,6 +681,238 @@ export class CircuitWorld {
     this.scene.add(this.horizon);
   }
 
+  private paintedSky() {
+    const image = this.painted!.sky.image as HTMLImageElement;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(2, image.width * 2);
+    canvas.height = Math.max(2, image.height);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(image, 0, 0);
+      ctx.save();
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(image, 0, 0);
+      ctx.restore();
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.ClampToEdgeWrapping;
+    map.anisotropy = 4;
+    const geometry = new THREE.SphereGeometry(380, 48, 24);
+    const position = geometry.getAttribute("position");
+    const uv = geometry.getAttribute("uv");
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i) / 380;
+      const v = y >= 0 ? 0.27 + Math.min(1, y / 0.62) * 0.73 : 0.27 + y * 0.22;
+      uv.setY(i, v);
+    }
+    uv.needsUpdate = true;
+    const sky = new THREE.Mesh(
+      geometry,
+      new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }),
+    );
+    sky.rotation.y = Math.PI;
+    this.skyDome = sky;
+    return sky;
+  }
+
+  private setupBloom() {
+    try {
+      const composer = new EffectComposer(this.renderer);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.26, 0.38, 0.9);
+      composer.addPass(bloom);
+      this.composer = composer;
+      this.bloom = bloom;
+    } catch {
+      this.composer = null;
+      this.bloom = null;
+    }
+  }
+
+  private buildMotes() {
+    const count = 80;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 16;
+      positions[i * 3 + 1] = 0.4 + Math.random() * 4;
+      positions[i * 3 + 2] = Math.random() * 28;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    this.motes = new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({ color: 0xffd27a, size: 0.08, transparent: true, opacity: 0.7, depthWrite: false }),
+    );
+    this.scene.add(this.motes);
+  }
+
+  private buildPetals() {
+    const count = 48;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 14;
+      positions[i * 3 + 1] = 0.6 + Math.random() * 4.2;
+      positions[i * 3 + 2] = Math.random() * 26;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    this.petals = new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({ color: 0xff4f9a, size: 0.14, transparent: true, opacity: 0.85, depthWrite: false }),
+    );
+    this.scene.add(this.petals);
+  }
+
+  private buildSpray() {
+    const count = 36;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = -6.2 - Math.random() * 3.4;
+      positions[i * 3 + 1] = 0.15 + Math.random() * 1.1;
+      positions[i * 3 + 2] = Math.random() * 24;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    this.spray = new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({ color: 0xf4fbff, size: 0.12, transparent: true, opacity: 0.7, depthWrite: false }),
+    );
+    this.spray.visible = this.circuit.sea === true || this.circuit.id === "panjim" || this.circuit.id === "morjim";
+    this.scene.add(this.spray);
+  }
+
+  private buildBursts() {
+    for (let i = 0; i < 10; i++) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 6),
+        new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 }),
+      );
+      mesh.visible = false;
+      this.bursts.push({ mesh, life: 0 });
+      this.scene.add(mesh);
+    }
+  }
+
+  burst(kind: string) {
+    const color = kind === "boost" ? 0x7af0ff : 0xffe08a;
+    let slot = this.bursts.find((item) => item.life <= 0) || this.bursts[0];
+    slot.life = 1;
+    slot.mesh.visible = true;
+    slot.mesh.position.copy(this.scooter.position);
+    slot.mesh.position.y += 0.8;
+    (slot.mesh.material as THREE.MeshBasicMaterial).color.set(color);
+    slot.mesh.scale.setScalar(0.4);
+  }
+
+  private setPieces() {
+    const circuit = this.circuit;
+    const laterite = this.painted?.laterite;
+    const foliage = this.painted?.foliage;
+    const stone = new THREE.MeshStandardMaterial({ map: laterite, color: 0xffffff, roughness: 0.9 });
+    const leaf = new THREE.MeshStandardMaterial({ map: foliage, color: 0xffffff, roughness: 0.84, side: THREE.DoubleSide });
+    const lengthM = circuit.length / 1000;
+
+    const archAt = Math.min(240, lengthM * 0.18);
+    const archPoint = sampleMeters(circuit, archAt);
+    const arch = new THREE.Group();
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(2.4, 7.2, 8.4), stone);
+    leftWall.position.set(-5.1, 3.6, 0);
+    const rightWall = leftWall.clone();
+    rightWall.position.x = 5.1;
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(12.6, 1.6, 8.6), stone);
+    lintel.position.y = 6.6;
+    const crown = new THREE.Mesh(new THREE.TorusGeometry(3.3, 0.55, 8, 18, Math.PI), stone);
+    crown.position.y = 5.5;
+    crown.position.z = 3.6;
+    const vine = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 1.4), leaf);
+    vine.position.set(0, 5.7, 4.1);
+    const rearCrown = crown.clone();
+    rearCrown.position.z = -3.6;
+    arch.add(leftWall, rightWall, lintel, crown, rearCrown, vine);
+    for (const x of [-3.4, 3.4]) {
+      const lantern = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xffe1a0, emissive: 0xffb000, emissiveIntensity: 1.6 }),
+      );
+      lantern.position.set(x, 4.6, 1.4);
+      arch.add(lantern);
+    }
+    arch.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+      }
+    });
+    arch.position.copy(offset(archPoint, 0, 0));
+    arch.rotation.y = Math.atan2(archPoint.tx, archPoint.tz);
+    this.scene.add(arch);
+
+    const streetStart = lengthM * 0.38;
+    for (let metre = streetStart; metre < streetStart + 160; metre += 18) {
+      const point = sampleMeters(circuit, metre);
+      for (const side of [-1, 1]) {
+        const hedge = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 4.2), leaf);
+        hedge.position.copy(offset(point, side * 5.5, 0.7));
+        hedge.rotation.y = Math.atan2(point.tx, point.tz);
+        hedge.castShadow = true;
+        this.scene.add(hedge);
+        const lamp = new THREE.Mesh(
+          new THREE.SphereGeometry(0.12, 8, 6),
+          new THREE.MeshStandardMaterial({ color: 0xfff1c2, emissive: 0xffc46a, emissiveIntensity: 1.4 }),
+        );
+        lamp.position.copy(offset(point, side * 5.2, 3.3));
+        this.scene.add(lamp);
+      }
+    }
+
+    const bridgeAt = lengthM * 0.62;
+    const bridgePoint = sampleMeters(circuit, bridgeAt);
+    const bridge = new THREE.Group();
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.28, 28), new THREE.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.55 }));
+    deck.position.y = -0.05;
+    bridge.add(deck);
+    for (const z of [-8, 8]) {
+      for (const side of [-1, 1]) {
+        const pylon = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 12, 0.42),
+          new THREE.MeshStandardMaterial({ color: 0xf4f7fb, emissive: 0x88c8ff, emissiveIntensity: 0.55 }),
+        );
+        pylon.position.set(side * 3.7, 6, z);
+        bridge.add(pylon);
+        const cable = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 9), new THREE.MeshBasicMaterial({ color: 0xf7fbff }));
+        cable.position.set(side * 2.4, 7.4, z);
+        cable.rotation.z = side * 0.62;
+        bridge.add(cable);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, 28), new THREE.MeshStandardMaterial({ color: 0xf7f4ea, roughness: 0.4 }));
+      rail.position.set(side * 3.9, 0.4, 0);
+      bridge.add(rail);
+    }
+    bridge.position.copy(offset(bridgePoint, 0, 0));
+    bridge.rotation.y = Math.atan2(bridgePoint.tx, bridgePoint.tz);
+    this.scene.add(bridge);
+
+    for (let metre = 40; metre < lengthM; metre += 36) {
+      const point = sampleMeters(circuit, metre);
+      const cliff = new THREE.Mesh(new THREE.BoxGeometry(6, 5 + (metre % 3), 10), stone);
+      const side = circuit.sea || circuit.id === "panjim" ? 1 : metre % 72 < 36 ? 1 : -1;
+      cliff.position.copy(offset(point, side * 16, 1.6));
+      cliff.rotation.y = Math.atan2(point.tx, point.tz);
+      cliff.castShadow = true;
+      cliff.receiveShadow = true;
+      this.scene.add(cliff);
+      const canopy = new THREE.Mesh(new THREE.PlaneGeometry(7, 3.2), leaf);
+      canopy.position.copy(offset(point, side * 13.2, 4.4));
+      canopy.lookAt(point.x, canopy.position.y, point.z);
+      this.scene.add(canopy);
+    }
+  }
+
   private buildSparks() {
     const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9 });
     const dustMat = new THREE.MeshBasicMaterial({ color: 0xe8d2b0, transparent: true, opacity: 0.45 });
@@ -729,7 +1010,36 @@ export class CircuitWorld {
     const hop = jumpY / JUMP_SCALE;
     this.horizon.position.copy(offset(point, 0, 0));
     this.horizon.rotation.y = Math.atan2(point.tx, point.tz);
-    this.scooter.position.copy(offset(point, lane, 0.04 + hop));
+    if (this.skyDome) this.skyDome.position.copy(offset(point, 0, 0));
+    const airborne = hop > 0.02;
+    if (this.wasAir && !airborne) this.landBounce = 0.16;
+    this.wasAir = airborne;
+    this.landBounce *= 0.82;
+    this.scooter.position.copy(offset(point, lane, 0.04 + hop + this.landBounce));
+    this.sun.position.copy(offset(point, -14, 26));
+    this.sun.target.position.copy(offset(point, 0, 0));
+    this.sun.target.updateMatrixWorld();
+    if (this.motes) {
+      this.motes.position.copy(offset(point, 0, 0));
+      this.motes.rotation.y = Math.atan2(point.tx, point.tz);
+    }
+    if (this.petals) {
+      this.petals.position.copy(offset(point, 0, 0));
+      this.petals.rotation.y = Math.atan2(point.tx, point.tz);
+    }
+    if (this.spray) {
+      this.spray.position.copy(offset(point, 0, 0));
+      this.spray.rotation.y = Math.atan2(point.tx, point.tz);
+    }
+    for (const item of this.bursts) {
+      if (item.life <= 0) continue;
+      item.life -= 0.045;
+      item.mesh.scale.setScalar(0.4 + (1 - Math.max(0, item.life)) * 2.4);
+      (item.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, item.life);
+      if (item.life <= 0) item.mesh.visible = false;
+    }
+    const scarf = this.scooter.userData.scarf as THREE.Object3D | undefined;
+    if (scarf) scarf.rotation.x = Math.sin(performance.now() * 0.012) * 0.35 - Math.min(0.5, speed * 0.0006);
     this.scooter.rotation.y = Math.atan2(point.tx, point.tz);
     const rider = this.scooter.userData.rider as THREE.Group;
     const lean = THREE.MathUtils.clamp((laneMilli - this.lastLane) * 0.012, -0.32, 0.32);
@@ -748,6 +1058,10 @@ export class CircuitWorld {
     look.x += point.tx * 11;
     look.z += point.tz * 11;
     this.camera.lookAt(look);
+    const ahead = sampleMeters(this.circuit, zMm / 1000 + 16);
+    const turn = Math.atan2(ahead.tx, ahead.tz) - Math.atan2(point.tx, point.tz);
+    const wrapped = Math.atan2(Math.sin(turn), Math.cos(turn));
+    this.camera.rotateZ(THREE.MathUtils.clamp(-wrapped * 0.45, -0.08, 0.08));
     const portraitFov = portrait ? 60 : 54;
     const rush = Math.min(1, Math.max(0, (speed - 430) / 200)) + (boost > 0 ? 0.35 : 0);
     this.camera.fov = portraitFov + rush * 8;
@@ -821,6 +1135,8 @@ export class CircuitWorld {
     this.camera.aspect = width / Math.max(1, height);
     this.camera.fov = this.camera.aspect < 0.8 ? 60 : 54;
     this.camera.updateProjectionMatrix();
+    this.composer?.setSize(width, height);
+    this.bloom?.setSize(width, height);
   }
 
   screenState() {
@@ -842,19 +1158,45 @@ export class CircuitWorld {
 
   render(time = 0) {
     if (this.water) {
-      this.water.offset.x = (time * 0.00004) % 1;
-      this.water.offset.y = (time * 0.00002) % 1;
+      this.water.offset.x = (time * 0.00008) % 1;
+      this.water.offset.y = (time * 0.00005) % 1;
+    }
+    if (this.painted?.ocean && this.painted.ocean !== this.water) {
+      this.painted.ocean.offset.x = (time * 0.00008) % 1;
+      this.painted.ocean.offset.y = (time * 0.00005) % 1;
     }
     if (this.falls) this.falls.offset.y = (time * 0.00035) % 1;
+    if (this.petals) {
+      const attr = this.petals.geometry.getAttribute("position");
+      for (let i = 0; i < attr.count; i++) {
+        let y = attr.getY(i) - 0.012;
+        let x = attr.getX(i) + Math.sin(time * 0.002 + i) * 0.01;
+        if (y < 0.2) y = 4.4;
+        attr.setY(i, y);
+        attr.setX(i, x);
+      }
+      attr.needsUpdate = true;
+    }
+    if (this.spray?.visible) {
+      const attr = this.spray.geometry.getAttribute("position");
+      for (let i = 0; i < attr.count; i++) {
+        let y = attr.getY(i) + 0.01;
+        if (y > 1.4) y = 0.12;
+        attr.setY(i, y);
+      }
+      attr.needsUpdate = true;
+    }
     const sway = Math.sin(time * 0.0014) * 0.05;
     for (const palm of this.palms) {
       const crown = palm.userData.crown as THREE.Group | undefined;
       if (crown) crown.rotation.z = sway;
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {
+    this.composer?.dispose();
     this.renderer.dispose();
     this.obstacles.clear();
     this.palms = [];

@@ -109,10 +109,10 @@ export function routePoint(circuit, t) {
   const u = Math.max(0, Math.min(1, t));
   const z = u * (circuit.length / 1000);
   if (circuit.id === "morjim") {
-    return { x: Math.sin(u * Math.PI * 2.2) * 18 + Math.sin(u * Math.PI * 5) * 4, y: 1.2 + Math.sin(u * Math.PI) * 0.6, z };
+    return { x: Math.sin(u * Math.PI * 2.2) * 18 + Math.sin(u * Math.PI * 5) * 4, y: 1.4 + Math.sin(u * Math.PI * 3.2) * 2.1 + Math.sin(u * Math.PI * 8) * 0.55, z };
   }
   if (circuit.id === "mapusa") {
-    return { x: Math.sin(u * Math.PI * 4.4) * 22 + Math.sin(u * Math.PI * 9) * 6, y: 2 + Math.sin(u * 8) * 0.4, z };
+    return { x: Math.sin(u * Math.PI * 4.4) * 22 + Math.sin(u * Math.PI * 9) * 6, y: 2.2 + Math.sin(u * Math.PI * 5) * 1.8, z };
   }
   if (circuit.id === "baga") {
     let chicane = 0;
@@ -121,10 +121,10 @@ export function routePoint(circuit, t) {
       const phase = ((u - 0.34) / 0.36) * Math.PI * 2;
       chicane = Math.sin(phase) * 11 * w;
     }
-    return { x: chicane + Math.sin(u * Math.PI * 1.2) * 6, y: 1.4, z };
+    return { x: chicane + Math.sin(u * Math.PI * 1.2) * 6, y: 1.5 + Math.sin(u * Math.PI * 4) * 1.6, z };
   }
   if (circuit.id === "panjim") {
-    return { x: Math.sin(u * Math.PI * 1.6) * 28 + Math.sin(u * Math.PI * 3.2) * 8, y: 2.2 + Math.sin(u * Math.PI * 2) * 1.1, z };
+    return { x: Math.sin(u * Math.PI * 1.6) * 28 + Math.sin(u * Math.PI * 3.2) * 8, y: 2.4 + Math.sin(u * Math.PI * 3.4) * 2.3 + Math.sin(u * Math.PI * 7.5) * 0.7, z };
   }
   const climb = Math.sin(u * Math.PI) * 46 + Math.sin(u * Math.PI * 3) * 10;
   return { x: Math.sin(u * Math.PI * 3.4) * 34 + Math.sin(u * Math.PI * 7) * 8, y: 18 + climb, z };

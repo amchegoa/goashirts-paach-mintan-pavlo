@@ -1,6 +1,12 @@
 import * as THREE from "three";
 import { facadeTexture, frondTexture, plateTexture, roofTexture, teeTexture, textTexture } from "./textures";
 
+let paintedFacade: THREE.Texture | null = null;
+
+export function setPaintedFacade(texture: THREE.Texture | null) {
+  paintedFacade = texture;
+}
+
 const TOON = (() => {
   const data = new Uint8Array([
     92, 78, 70, 255,
@@ -197,7 +203,13 @@ export function makeScooter(plate: string, tee: string, helmet: string) {
   const brim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.012, 6, 16, Math.PI), mat(helmetColor, { roughness: 0.35 }));
   brim.rotation.x = Math.PI / 2;
   brim.position.set(0, 1.42, 0.04);
-  rider.add(torso, print, hip, thighL, thighR, shinL, shinR, bootL, bootR, armL, armR, handL, handR, neck, lid, visor, brim);
+  const scarf = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.16, 0.55),
+    new THREE.MeshStandardMaterial({ color: 0xf0c419, side: THREE.DoubleSide, roughness: 0.7 }),
+  );
+  scarf.position.set(0.08, 1.22, -0.34);
+  rider.add(torso, print, hip, thighL, thighR, shinL, shinR, bootL, bootR, armL, armR, handL, handR, neck, lid, visor, brim, scarf);
+  group.userData.scarf = scarf;
 
   const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.28, 8), mat(0x8a9096, { metalness: 0.7 }));
   pipe.rotation.x = Math.PI / 2;
@@ -234,6 +246,13 @@ export function makeScooter(plate: string, tee: string, helmet: string) {
   group.userData.torso = print;
   group.userData.spin = [front, rear];
   group.userData.flame = [flame, flameCore, flameTail];
+  const beam = new THREE.Mesh(
+    new THREE.ConeGeometry(0.55, 3.2, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xfff1c2, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  beam.rotation.x = Math.PI / 2;
+  beam.position.set(0, 0.55, 2.1);
+  group.add(beam);
   return group;
 }
 
@@ -360,7 +379,7 @@ export function makeObstacle(kind: string, plate: string) {
     for (let i = 0; i < 3; i++) {
       const chevron = new THREE.Mesh(
         new THREE.ConeGeometry(0.28, 0.42, 3),
-        mat(i === 1 ? 0x5ce1ff : 0xffb000, { emissive: i === 1 ? 0x2aa8c8 : 0xff8a00, emissiveIntensity: 0.8 }),
+        new THREE.MeshBasicMaterial({ color: i === 1 ? 0x7af0ff : 0xffc14a }),
       );
       chevron.rotation.x = -Math.PI / 2;
       chevron.position.set(0, 0.08, -0.42 + i * 0.38);
@@ -614,15 +633,30 @@ export function makeHouse(color: number, tall = false, shutter = "#2f6b45") {
   const group = new THREE.Group();
   const h = tall ? 5.8 : 4.5;
   const wall = `#${color.toString(16).padStart(6, "0")}`;
+  const painted = paintedFacade ? paintedFacade.clone() : facade(wall, shutter);
+  if (paintedFacade) {
+    painted.wrapS = THREE.RepeatWrapping;
+    painted.wrapT = THREE.RepeatWrapping;
+    painted.repeat.set(1, tall ? 1.35 : 1);
+    painted.needsUpdate = true;
+  }
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(4.4, h, 3.8),
-    new THREE.MeshToonMaterial({ map: facade(wall, shutter), gradientMap: TOON }),
+    new THREE.MeshStandardMaterial({
+      map: painted,
+      color: paintedFacade ? color : 0xffffff,
+      roughness: 0.78,
+      metalness: 0.02,
+    }),
   );
   body.position.y = h / 2 + 0.12;
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.28, 3.95), mat(0xf3ead8));
   plinth.position.y = 0.14;
-  const eaves = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.16, 4.6), new THREE.MeshToonMaterial({ map: roofTexture(), gradientMap: TOON }));
-  eaves.position.y = h + 0.18;
+  const eaves = new THREE.Mesh(
+    new THREE.BoxGeometry(5.5, 0.18, 4.9),
+    new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.82 }),
+  );
+  eaves.position.y = h + 0.2;
   const roof = new THREE.Mesh(
     new THREE.ConeGeometry(3.55, 1.55, 4),
     new THREE.MeshToonMaterial({ map: roofTexture(), color: 0xffd2c4, gradientMap: TOON }),

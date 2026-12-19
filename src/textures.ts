@@ -1,5 +1,70 @@
 import * as THREE from "three";
 
+export type PaintedTextures = {
+  asphalt: THREE.Texture;
+  fontainhas: THREE.Texture;
+  ocean: THREE.Texture;
+  laterite: THREE.Texture;
+  foliage: THREE.Texture;
+  sky: THREE.Texture;
+};
+
+function textureUrl(name: string) {
+  const base = import.meta.env.BASE_URL || "./";
+  return `${base}textures/${name}`;
+}
+
+function prep(texture: THREE.Texture, repeatX = 1, repeatY = 1) {
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  texture.repeat.set(repeatX, repeatY);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function cropAsphalt(texture: THREE.Texture) {
+  const image = texture.image as HTMLImageElement;
+  const canvas = document.createElement("canvas");
+  canvas.width = 384;
+  canvas.height = 384;
+  const ctx = canvas.getContext("2d");
+  if (!ctx || !image) return prep(texture, 4, 18);
+  ctx.drawImage(image, image.width * 0.14, image.height * 0.14, image.width * 0.72, image.height * 0.72, 0, 0, 384, 384);
+  const cropped = new THREE.CanvasTexture(canvas);
+  return prep(cropped, 3, 16);
+}
+
+export function loadPaintedTextures() {
+  const loader = new THREE.TextureLoader();
+  const load = (name: string) =>
+    new Promise<THREE.Texture>((resolve, reject) => {
+      loader.load(textureUrl(name), resolve, undefined, reject);
+    });
+  return Promise.all([
+    load("asphalt.jpg"),
+    load("fontainhas.jpg"),
+    load("ocean.jpg"),
+    load("laterite.jpg"),
+    load("foliage.jpg"),
+    load("sky.jpg"),
+  ]).then(([asphalt, fontainhas, ocean, laterite, foliage, sky]) => {
+    sky.colorSpace = THREE.SRGBColorSpace;
+    sky.wrapS = THREE.ClampToEdgeWrapping;
+    sky.wrapT = THREE.ClampToEdgeWrapping;
+    sky.anisotropy = 4;
+    return {
+      asphalt: cropAsphalt(asphalt),
+      fontainhas: prep(fontainhas, 1, 1),
+      ocean: prep(ocean, 1, 1),
+      laterite: prep(laterite, 2, 2),
+      foliage: prep(foliage, 2, 2),
+      sky,
+    } satisfies PaintedTextures;
+  });
+}
+
 function canvas(width: number, height: number) {
   const el = document.createElement("canvas");
   el.width = width;
