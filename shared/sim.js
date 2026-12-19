@@ -5,7 +5,7 @@
 import { circuitById } from "./circuits.js";
 import { riddleFor } from "./riddles.js";
 
-export const SIM_VERSION = 4;
+export const SIM_VERSION = 5;
 export const FPS = 60;
 export const LANE_MM = 1100;
 export const PLAYER_HALF = 170;
@@ -27,7 +27,14 @@ const KINDS = {
   barrier: { half: 260, depth: 1400, fatal: true, jumpable: true },
   pothole: { half: 240, depth: 1200, fatal: false, jumpable: true },
   breaker: { half: 280, depth: 1000, fatal: false, jumpable: true },
+  boost: { half: 260, depth: 1600, fatal: false },
+  ramp: { half: 300, depth: 2200, fatal: false, jumpable: true },
+  rival: { half: 190, depth: 1700, fatal: true, pace: 250 },
 };
+
+export function kmhOf(speed) {
+  return Math.round(speed * 0.216);
+}
 
 export function rngNext(state) {
   let a = (state + 0x6d2b79f5) >>> 0;
@@ -115,7 +122,7 @@ export function generateCourse(circuitId, seed) {
       : circuit.id === "valpoi"
         ? ["cow", "bus", "pothole", "jeep", "cow"]
         : ["bus", "cow", "taxi", "pothole", "breaker", "barrier", "hatch"];
-  const gap = circuit.id === "morjim" ? 30000 : circuit.id === "valpoi" ? 26000 : 28000;
+  const gap = circuit.id === "morjim" ? 52000 : circuit.id === "valpoi" ? 46000 : 50000;
   while (z < circuit.length - 22000) {
     z += gap + rand(7000);
     const kind = kinds[rand(kinds.length)];
@@ -145,6 +152,18 @@ export function generateCourse(circuitId, seed) {
   if (kinds.includes("barrier") && !obstacles.some((item) => item.kind === "barrier")) {
     obstacles.push(makeItem(id++, "barrier", 98000, 1));
   }
+  const rivalLanes = [1, -1, 0, 1, -1, 1, -1];
+  for (let i = 0; i < rivalLanes.length; i++) {
+    const rival = makeItem(id++, "rival", 36000 + i * 28000, rivalLanes[i]);
+    rival.pace = 220 + (i % 3) * 18;
+    obstacles.push(rival);
+  }
+  for (let zBoost = 70000; zBoost < circuit.length - 40000; zBoost += 160000) {
+    obstacles.push(makeItem(id++, "boost", zBoost, zBoost % 320000 === 70000 ? 0 : 1));
+  }
+  for (let zRamp = 120000; zRamp < circuit.length - 80000; zRamp += 280000) {
+    obstacles.push(makeItem(id++, "ramp", zRamp, 0));
+  }
   obstacles.sort((a, b) => a.z - b.z || a.lane - b.lane);
   if (!courseSolvable(obstacles, circuit.length)) {
     return obstacles.filter((item) => item.jumpable || item.lane !== 0);
@@ -170,6 +189,8 @@ export function createRun(circuitId, seed, custom) {
     jumpVel: 0,
     jumpBuffer: 0,
     jumpCount: 0,
+    boost: 0,
+    place: 8,
     state: "run",
     reason: "",
     length: circuit.length,
@@ -220,8 +241,8 @@ export function step(run, input) {
 
   const target = run.targetLane * 1000;
   const delta = target - run.laneMilli;
-  if (Math.abs(delta) <= 140) run.laneMilli = target;
-  else run.laneMilli += delta > 0 ? 140 : -140;
+  if (Math.abs(delta) <= 210) run.laneMilli = target;
+  else run.laneMilli += delta > 0 ? 210 : -210;
 
   if (jumpEdge) run.jumpBuffer = JUMP_BUFFER;
   else if (run.jumpBuffer > 0) run.jumpBuffer -= 1;
@@ -244,14 +265,19 @@ export function step(run, input) {
   const airborne = run.jumpY >= AIR_CLEAR;
 
   const circuit = circuitById(run.circuitId);
-  const targetSpeed = circuit.speed + Math.floor((run.z * 24) / circuit.length);
-  if (run.speed < targetSpeed) run.speed += 3;
+  const phase = run.z / circuit.length;
+  const ramp = phase < 0.18 ? 36 : phase < 0.52 ? 96 : phase < 0.84 ? 150 : 176;
+  const targetSpeed = circuit.speed + ramp + (run.boost > 0 ? 78 : 0);
+  if (run.speed < targetSpeed) run.speed += 7;
+  else if (run.speed > targetSpeed) run.speed -= 5;
+  if (run.speed > 625) run.speed = 625;
+  if (run.boost > 0) run.boost -= 1;
   run.z += run.speed;
   run.score += Math.floor(run.speed / 40);
   if (run.invuln > 0) run.invuln -= 1;
 
   const pitStart = Math.floor(circuit.length * 0.5);
-  const pitEnd = pitStart + 9000;
+  const pitEnd = pitStart + 48000;
   if (!run.pitstopAsked && run.z >= pitStart && run.z <= pitEnd && run.targetLane === 1) {
     run.pitstopAsked = true;
     run.pitstop = true;
@@ -272,7 +298,32 @@ export function step(run, input) {
     }
     if (front < ob.z - half || ob.passed) continue;
     const lateral = Math.abs(run.laneMilli - ob.lane * 1000);
-    if (lateral >= ob.half + PLAYER_HALF) continue;
+    if (lateral >= ob.half + PLAYER_HALF) {
+      if (!ob.taken && lateral < ob.half + PLAYER_HALF + 220 && ob.kind !== "boost" && ob.kind !== "ramp") {
+        ob.taken = true;
+        run.boost = Math.max(run.boost, 36);
+        run.score += 40;
+        run.fx.push({ k: "near", text: "NEAR MISS" });
+      }
+      continue;
+    }
+    if (ob.kind === "ramp" && grounded) {
+      run.jumpVel = JUMP_VEL;
+      run.jumpY = 1;
+      run.jumpCount += 1;
+      ob.passed = true;
+      run.score += 140;
+      run.fx.push({ k: "ramp", text: "RAMP" });
+      continue;
+    }
+    if (ob.kind === "boost" && !ob.taken) {
+      ob.taken = true;
+      ob.passed = true;
+      run.boost = 90;
+      run.score += 80;
+      run.fx.push({ k: "boost", text: "BOOST" });
+      continue;
+    }
     if (airborne && ob.jumpable) {
       ob.passed = true;
       run.score += 80;
@@ -287,6 +338,12 @@ export function step(run, input) {
       run.fx.push({ k: "rattle", text: "" });
     }
   }
+
+  let ahead = 0;
+  for (const ob of run.obstacles) {
+    if (ob.kind === "rival" && ob.z > run.z + 600) ahead += 1;
+  }
+  run.place = 1 + ahead;
 
   if (run.state === "run" && run.z >= circuit.length) {
     run.state = "pavlo";

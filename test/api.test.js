@@ -59,7 +59,7 @@ test("headers allow goashirts to frame the game", async () => {
     assert.match(html, /embed/);
     assert.match(html, /Goa Grand Prix/);
     const health = await json(`${server.base}/api/health`);
-    assert.equal(health.body.simVersion, 4);
+    assert.equal(health.body.simVersion, 5);
     assert.equal(health.body.db, "sqlite");
   } finally {
     await server.close();

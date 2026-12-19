@@ -1,6 +1,21 @@
 import * as THREE from "three";
 import { facadeTexture, frondTexture, plateTexture, roofTexture, teeTexture, textTexture } from "./textures";
 
+const TOON = (() => {
+  const data = new Uint8Array([
+    92, 78, 70, 255,
+    168, 150, 132, 255,
+    226, 214, 196, 255,
+    255, 255, 255, 255,
+  ]);
+  const texture = new THREE.DataTexture(data, 4, 1);
+  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.NearestFilter;
+  texture.needsUpdate = true;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+})();
+
 function shadow(radius: number) {
   const mesh = new THREE.Mesh(
     new THREE.CircleGeometry(radius, 20),
@@ -11,8 +26,9 @@ function shadow(radius: number) {
   return mesh;
 }
 
-function mat(color: number, extras: THREE.MeshStandardMaterialParameters = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.48, metalness: 0.12, ...extras });
+function mat(color: number, extras: THREE.MeshToonMaterialParameters & { metalness?: number; roughness?: number } = {}) {
+  const { metalness: _metal, roughness: _rough, ...rest } = extras;
+  return new THREE.MeshToonMaterial({ color, gradientMap: TOON, ...rest });
 }
 
 function wheel(radius = 0.23, thick = 0.07) {
@@ -183,13 +199,41 @@ export function makeScooter(plate: string, tee: string, helmet: string) {
   brim.position.set(0, 1.42, 0.04);
   rider.add(torso, print, hip, thighL, thighR, shinL, shinR, bootL, bootR, armL, armR, handL, handR, neck, lid, visor, brim);
 
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.28, 8), mat(0x8a9096, { metalness: 0.7 }));
+  pipe.rotation.x = Math.PI / 2;
+  pipe.position.set(0.16, 0.3, -0.72);
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.055, 0.48, 7),
+    new THREE.MeshBasicMaterial({ color: 0xff7a18, transparent: true, opacity: 0.95 }),
+  );
+  flame.rotation.x = -Math.PI / 2;
+  flame.position.set(0.16, 0.3, -1.05);
+  const flameCore = new THREE.Mesh(
+    new THREE.ConeGeometry(0.028, 0.3, 7),
+    new THREE.MeshBasicMaterial({ color: 0x7af0ff, transparent: true, opacity: 0.95 }),
+  );
+  flameCore.rotation.x = -Math.PI / 2;
+  flameCore.position.set(0.16, 0.3, -0.96);
+  const flameTail = new THREE.Mesh(
+    new THREE.SphereGeometry(0.045, 6, 5),
+    new THREE.MeshBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.7 }),
+  );
+  flameTail.scale.set(0.7, 0.7, 2.4);
+  flameTail.position.set(0.16, 0.3, -1.28);
+  group.add(pipe);
+  flame.visible = false;
+  flameCore.visible = false;
+  flameTail.visible = false;
+
   group.add(
     floor, tunnel, rearBody, belly, panelL, panelR, shield, legShield, seat, seatLip,
     fender, frontFender, front, rear, bars, lamp, lampRing, tail, plateMesh, plateBracket,
-    rider, shadow(0.85),
+    rider, flame, flameCore, flameTail, shadow(0.85),
   );
   group.userData.rider = rider;
   group.userData.torso = print;
+  group.userData.spin = [front, rear];
+  group.userData.flame = [flame, flameCore, flameTail];
   return group;
 }
 
@@ -203,17 +247,24 @@ export function setTee(scooter: THREE.Group, tee: string) {
 export function makeObstacle(kind: string, plate: string) {
   const group = new THREE.Group();
   if (kind === "bus") {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.45, 4.8), mat(0xf4f7fb, { roughness: 0.38 }));
-    body.position.y = 1.2;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.34, 4.82), mat(0x1d4f91));
-    stripe.position.y = 0.78;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.16, 4.5), mat(0xe8edf2));
-    roof.position.y = 1.98;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.22, 5.15), mat(0x1d4f91, { roughness: 0.32 }));
+    body.position.y = 1.08;
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.96, 12, 8), mat(0xf4f7fb, { roughness: 0.32 }));
+    nose.scale.set(1.02, 0.7, 0.52);
+    nose.position.set(0, 1.05, 2.28);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.42, 5.2), mat(0xf4f7fb));
+    stripe.position.y = 1.18;
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.28, 5.18), mat(0x163e78));
+    skirt.position.y = 0.52;
+    const roof = new THREE.Mesh(new THREE.SphereGeometry(0.98, 12, 8), mat(0xf7fbff));
+    roof.scale.set(1.02, 0.26, 2.45);
+    roof.position.y = 1.78;
+    group.add(skirt);
     const glass = mat(0x8eb4c8, { metalness: 0.35, roughness: 0.12, transparent: true, opacity: 0.88 });
-    const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.72), glass);
-    windshield.position.set(0, 1.42, 2.41);
+    const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.72), glass);
+    windshield.position.set(0, 1.46, 2.56);
     const rearGlass = windshield.clone();
-    rearGlass.position.z = -2.41;
+    rearGlass.position.z = -2.56;
     rearGlass.rotation.y = Math.PI;
     for (const z of [-1.4, -0.4, 0.6, 1.5]) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.46), glass);
@@ -225,11 +276,11 @@ export function makeObstacle(kind: string, plate: string) {
       group.add(win, winL);
     }
     const lampL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), mat(0xfff2c4, { emissive: 0xffe08a, emissiveIntensity: 0.9 }));
-    lampL.position.set(-0.55, 0.72, 2.38);
+    lampL.position.set(-0.55, 0.72, 2.52);
     const lampR = lampL.clone();
     lampR.position.x = 0.55;
     const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.04), mat(0xff2a2a, { emissive: 0xaa1010, emissiveIntensity: 0.8 }));
-    tailL.position.set(-0.6, 0.85, -2.42);
+    tailL.position.set(-0.6, 0.85, -2.56);
     const tailR = tailL.clone();
     tailR.position.x = 0.6;
     for (const [x, z] of [[-0.78, 1.5], [0.78, 1.5], [-0.78, -1.5], [0.78, -1.5]] as const) {
@@ -237,55 +288,114 @@ export function makeObstacle(kind: string, plate: string) {
       w.position.set(x, 0.34, z);
       group.add(w);
     }
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: plateTexture("GOA BUS") }));
-    label.position.set(0, 1.62, -2.42);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.32), new THREE.MeshBasicMaterial({ map: plateTexture("KADAMBA") }));
+    label.position.set(0, 1.62, -2.55);
     label.rotation.y = Math.PI;
     const dest = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.1, 0.22),
-      new THREE.MeshBasicMaterial({ map: textTexture(["GOA"], "#121212", "#f4f1e6", 512, 128) }),
+      new THREE.PlaneGeometry(1.25, 0.26),
+      new THREE.MeshBasicMaterial({ map: textTexture(["PANAJI"], "#f4f1e6", "#121212", 512, 128) }),
     );
-    dest.position.set(0, 1.78, 2.42);
-    group.add(body, stripe, roof, windshield, rearGlass, lampL, lampR, tailL, tailR, label, dest, shadow(1.6));
+    dest.position.set(0, 1.82, 2.55);
+    group.add(body, nose, stripe, roof, windshield, rearGlass, lampL, lampR, tailL, tailR, label, dest, shadow(1.6));
   } else if (kind === "cow") {
-    const hide = mat(0xf4f0e6, { roughness: 0.85 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.9, 5, 10), hide);
-    body.rotation.z = Math.PI / 2;
-    body.position.y = 0.74;
-    const hump = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), hide);
-    hump.position.set(0, 0.98, 0.18);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), hide);
-    head.scale.set(0.85, 0.8, 1.15);
-    head.position.set(0, 0.8, 0.66);
-    const earL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), hide);
-    earL.scale.set(0.5, 1, 0.4);
-    earL.position.set(-0.16, 0.86, 0.6);
+    const hide = mat(0xf4efe2, { roughness: 0.85 });
+    const brown = mat(0x7a3e22, { roughness: 0.86 });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), hide);
+    body.scale.set(0.62, 0.58, 1.95);
+    body.position.y = 1.16;
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), mat(0xe8d2b4));
+    belly.scale.set(0.9, 0.45, 1.5);
+    belly.position.set(0, 0.82, 0.02);
+    const hump = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), hide);
+    hump.position.set(0, 1.18, 0.22);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), hide);
+    head.scale.set(0.9, 0.82, 1.2);
+    head.position.set(0, 0.98, 0.82);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.28, 8), hide);
+    neck.position.set(0, 0.92, 0.62);
+    neck.rotation.x = 0.7;
+    group.add(neck);
+    const earL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), hide);
+    earL.scale.set(0.45, 1.15, 0.35);
+    earL.position.set(-0.2, 1.05, 0.74);
     const earR = earL.clone();
-    earR.position.x = 0.16;
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mat(0xe7c2b0));
-    snout.position.set(0, 0.7, 0.86);
-    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.2, 6), mat(0xe8d7b0));
-    hornL.position.set(-0.1, 0.98, 0.6);
-    hornL.rotation.z = 0.55;
+    earR.position.x = 0.2;
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), mat(0xe7b8a4));
+    snout.position.set(0, 0.86, 1.05);
+    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.28, 6), mat(0xe8d7b0));
+    hornL.position.set(-0.12, 1.22, 0.74);
+    hornL.rotation.z = 0.7;
     const hornR = hornL.clone();
-    hornR.position.x = 0.1;
-    hornR.rotation.z = -0.55;
-    const spot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mat(0x2c2c2c));
-    spot.scale.set(1, 0.55, 1.3);
-    spot.position.set(0.2, 0.84, 0.02);
+    hornR.position.x = 0.12;
+    hornR.rotation.z = -0.7;
+    const spot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), brown);
+    spot.scale.set(1.05, 0.62, 1.45);
+    spot.position.set(0.24, 0.98, 0.04);
     const spot2 = spot.clone();
-    spot2.position.set(-0.16, 0.8, -0.22);
-    spot2.scale.set(0.8, 0.5, 1);
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.015, 0.42, 6), hide);
-    tail.position.set(0, 0.7, -0.62);
-    tail.rotation.x = 0.6;
-    for (const [x, z] of [[-0.16, 0.3], [0.16, 0.3], [-0.16, -0.34], [0.16, -0.34]] as const) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.44, 6), hide);
-      leg.position.set(x, 0.22, z);
-      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 6), mat(0x2a2a2a));
-      hoof.position.set(x, 0.03, z);
+    spot2.position.set(-0.2, 0.94, -0.28);
+    spot2.scale.set(0.9, 0.55, 1.15);
+    const spot3 = spot.clone();
+    spot3.position.set(0.08, 1.02, -0.42);
+    spot3.scale.set(0.7, 0.45, 0.8);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.02, 0.62, 6), hide);
+    tail.position.set(0, 0.78, -0.92);
+    tail.rotation.x = 0.35;
+    const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), brown);
+    tuft.position.set(0, 0.46, -1.02);
+    group.add(spot3, tuft);
+    for (const [x, z] of [[-0.3, 0.42], [0.3, 0.42], [-0.3, -0.5], [0.3, -0.5]] as const) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.058, 0.86, 6), mat(0xc4a882));
+      leg.position.set(x, 0.44, z);
+      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.07, 6), mat(0x2a2a2a));
+      hoof.position.set(x, 0.04, z);
       group.add(leg, hoof);
     }
-    group.add(body, hump, head, earL, earR, snout, hornL, hornR, spot, spot2, tail, shadow(0.85));
+    group.add(body, belly, hump, head, earL, earR, snout, hornL, hornR, spot, spot2, tail, shadow(0.95));
+    group.scale.setScalar(1.28);
+  } else if (kind === "rival") {
+    const rival = makeRival(plate);
+    group.add(rival, shadow(0.7));
+    group.userData.spin = rival.userData.spin;
+  } else if (kind === "boost") {
+    for (let i = 0; i < 3; i++) {
+      const chevron = new THREE.Mesh(
+        new THREE.ConeGeometry(0.28, 0.42, 3),
+        mat(i === 1 ? 0x5ce1ff : 0xffb000, { emissive: i === 1 ? 0x2aa8c8 : 0xff8a00, emissiveIntensity: 0.8 }),
+      );
+      chevron.rotation.x = -Math.PI / 2;
+      chevron.position.set(0, 0.08, -0.42 + i * 0.38);
+      group.add(chevron);
+    }
+    group.add(shadow(0.55));
+  } else if (kind === "ramp") {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 2.8), mat(0xf0c419, { roughness: 0.45 }));
+    deck.position.set(0, 0.42, 0.1);
+    deck.rotation.x = -0.34;
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.7, 0.18), mat(0x171717));
+    lip.position.set(0, 0.38, 1.35);
+    for (let i = 0; i < 5; i++) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.04, 0.18), mat(i % 2 ? 0x171717 : 0xffe08a));
+      band.position.set(0, 0.52, -0.9 + i * 0.48);
+      band.rotation.x = -0.34;
+      group.add(band);
+    }
+    for (const x of [-0.95, 0.95]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.6), mat(0xf0c419));
+      rail.position.set(x, 0.72, 0.05);
+      rail.rotation.x = -0.34;
+      group.add(rail);
+    }
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 0.62),
+      new THREE.MeshBasicMaterial({ map: textTexture(["ZUARI RAMP", "WORK IN PROGRESS"], "#111111", "#ffe08a", 768, 220), side: THREE.DoubleSide }),
+    );
+    sign.position.set(0, 1.45, -1.25);
+    sign.rotation.y = Math.PI;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.35, 0.08), mat(0x333333));
+    post.position.set(0.85, 0.68, -1.25);
+    const postL = post.clone();
+    postL.position.x = -0.85;
+    group.add(deck, lip, sign, post, postL, shadow(1.2));
   } else if (kind === "taxi" || kind === "hatch" || kind === "jeep" || kind === "delivery") {
     const traffic = makeTraffic(kind);
     group.add(traffic, shadow(kind === "delivery" ? 0.7 : 1.15));
@@ -440,10 +550,10 @@ export function makePalm() {
   }
   const crown = new THREE.Group();
   crown.position.set(x, y + 0.12, 0);
-  const frondMat = new THREE.MeshStandardMaterial({
+  const frondMat = new THREE.MeshToonMaterial({
     map: frondTexture(),
     color: 0xffffff,
-    roughness: 0.7,
+    gradientMap: TOON,
     side: THREE.DoubleSide,
   });
   for (let i = 0; i < 8; i++) {
@@ -506,21 +616,29 @@ export function makeHouse(color: number, tall = false, shutter = "#2f6b45") {
   const wall = `#${color.toString(16).padStart(6, "0")}`;
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(4.4, h, 3.8),
-    new THREE.MeshLambertMaterial({ map: facade(wall, shutter) }),
+    new THREE.MeshToonMaterial({ map: facade(wall, shutter), gradientMap: TOON }),
   );
   body.position.y = h / 2 + 0.12;
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.28, 3.95), new THREE.MeshLambertMaterial({ color: 0xe8dcc8 }));
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.28, 3.95), mat(0xf3ead8));
   plinth.position.y = 0.14;
-  const eaves = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.12, 4.5), new THREE.MeshLambertMaterial({ map: roofTexture() }));
+  const eaves = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.16, 4.6), new THREE.MeshToonMaterial({ map: roofTexture(), gradientMap: TOON }));
   eaves.position.y = h + 0.18;
   const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(3.55, 1.45, 4),
-    new THREE.MeshLambertMaterial({ map: roofTexture() }),
+    new THREE.ConeGeometry(3.55, 1.55, 4),
+    new THREE.MeshToonMaterial({ map: roofTexture(), color: 0xffd2c4, gradientMap: TOON }),
   );
-  roof.position.y = h + 0.85;
+  roof.position.y = h + 0.9;
   roof.rotation.y = Math.PI / 4;
+  for (const x of [-2.15, 2.15]) {
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.16, h, 0.16), mat(0xf7f3ea));
+    trim.position.set(x, h / 2 + 0.12, 1.92);
+    group.add(trim);
+  }
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.14, 3.95), mat(0xf7f3ea));
+  cornice.position.y = h + 0.02;
   const balcony = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.72), mat(0xf7f1e6));
   balcony.position.set(0, 2.5, 2.1);
+  group.add(cornice);
   const rail = new THREE.Group();
   const railBar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.04, 0.04), mat(0x2a2a2a, { metalness: 0.55 }));
   railBar.position.set(0, 2.92, 2.42);
@@ -596,31 +714,51 @@ function makeTraffic(kind: string) {
     addWheel(0, -0.42, 0.2);
     group.add(body, box, rider, lid);
   } else {
-    const paint = kind === "taxi" ? 0xf4f1e6 : kind === "jeep" ? 0x2f3330 : kind === "hatch" ? 0x1c1f24 : 0xc5ced6;
-    const roofPaint = kind === "taxi" ? 0xf0c419 : kind === "jeep" ? 0x3a4038 : 0x2a3036;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.55, kind === "jeep" ? 2.5 : 2.7), mat(paint, { roughness: 0.38 }));
-    body.position.y = 0.52;
+    const paint = kind === "taxi" ? 0xf0c419 : kind === "jeep" ? 0x2f3330 : kind === "hatch" ? 0xd23b3b : 0xc5ced6;
+    const roofPaint = kind === "taxi" ? 0x171717 : kind === "jeep" ? 0x3a4038 : 0x2a3036;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.4, kind === "jeep" ? 2.55 : 2.85), mat(paint, { roughness: 0.3, metalness: 0.22 }));
+    body.position.y = 0.5;
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.72, 10, 8), mat(paint, { roughness: 0.28, metalness: 0.25 }));
+    hood.scale.set(1.02, 0.28, 0.78);
+    hood.position.set(0, 0.6, 0.92);
+    const trunk = new THREE.Mesh(new THREE.SphereGeometry(0.62, 10, 8), mat(paint));
+    trunk.scale.set(1.15, 0.28, 0.55);
+    trunk.position.set(0, 0.58, -1.05);
     const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(1.28, kind === "jeep" ? 0.08 : 0.48, kind === "jeep" ? 1.1 : 1.35),
-      mat(roofPaint, { roughness: 0.35 }),
+      new THREE.BoxGeometry(1.32, kind === "jeep" ? 0.08 : 0.46, kind === "jeep" ? 1.05 : 1.28),
+      mat(roofPaint, { roughness: 0.3 }),
     );
-    cabin.position.set(0, kind === "jeep" ? 1.18 : 0.98, kind === "jeep" ? -0.15 : -0.05);
+    cabin.position.set(0, kind === "jeep" ? 1.16 : 0.96, kind === "jeep" ? -0.2 : -0.08);
     const glass = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.15, 0.36),
-      mat(0x8eb4c8, { metalness: 0.3, roughness: 0.15, transparent: true, opacity: 0.85 }),
+      new THREE.PlaneGeometry(1.16, 0.36),
+      mat(0x6f9eb4, { metalness: 0.45, roughness: 0.08, transparent: true, opacity: 0.78 }),
     );
-    glass.position.set(0, 0.98, kind === "jeep" ? 0.42 : 0.64);
-    const lampL = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mat(0xfff2c4, { emissive: 0xffe08a, emissiveIntensity: 0.7 }));
-    lampL.position.set(-0.48, 0.5, 1.32);
+    glass.position.set(0, 0.94, kind === "jeep" ? 0.38 : 0.56);
+    glass.rotation.x = -0.48;
+    const rearGlass = glass.clone();
+    rearGlass.position.z = -0.68;
+    rearGlass.rotation.x = 0.42;
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.12), mat(0x2a2a2a));
+    bumper.position.set(0, 0.32, 1.42);
+    group.add(hood, trunk, rearGlass, bumper);
+    const lampL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mat(0xfff2c4, { emissive: 0xffe08a, emissiveIntensity: 0.9 }));
+    lampL.position.set(-0.5, 0.52, 1.4);
     const lampR = lampL.clone();
-    lampR.position.x = 0.48;
+    lampR.position.x = 0.5;
+    const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.05), mat(0xff2a2a, { emissive: 0xaa1010, emissiveIntensity: 0.8 }));
+    tailL.position.set(-0.48, 0.52, -1.42);
+    const tailR = tailL.clone();
+    tailR.position.x = 0.48;
+    group.add(tailL, tailR);
     if (kind === "taxi") {
       const sign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.52, 0.16, 0.16),
+        new THREE.BoxGeometry(0.58, 0.18, 0.18),
         new THREE.MeshBasicMaterial({ map: textTexture(["TAXI"], "#111111", "#f0c419", 256, 96) }),
       );
-      sign.position.set(0, 1.32, 0.08);
-      group.add(sign);
+      sign.position.set(0, 1.38, 0.08);
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.04, 0.7), mat(0x2a2a2a, { metalness: 0.4 }));
+      rack.position.set(0, 1.24, -0.15);
+      group.add(sign, rack);
     }
     if (kind === "jeep") {
       const bar = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 12, Math.PI), mat(0x1a1a1a, { metalness: 0.4 }));
@@ -628,11 +766,16 @@ function makeTraffic(kind: string) {
       bar.position.set(0, 0.78, -0.15);
       group.add(bar);
     }
-    addWheel(-0.62, 0.85);
-    addWheel(0.62, 0.85);
-    addWheel(-0.62, -0.85);
-    addWheel(0.62, -0.85);
-    group.add(body, cabin, glass, lampL, lampR);
+    for (const [x, z] of [[-0.68, 0.85], [0.68, 0.85], [-0.68, -0.85], [0.68, -0.85]] as const) {
+      const tire = wheel(0.28, 0.08);
+      tire.position.set(x, 0.28, z);
+      group.add(tire);
+      spin.push(tire);
+    }
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.12), new THREE.MeshBasicMaterial({ map: plateTexture(kind === "taxi" ? "GA 01" : "GA 03") }));
+    plate.position.set(0, 0.4, -1.46);
+    plate.rotation.y = Math.PI;
+    group.add(body, cabin, glass, lampL, lampR, plate);
   }
   group.userData.spin = spin;
   return group;
@@ -677,16 +820,92 @@ export function makePitstopBay() {
   return group;
 }
 
+const RIVAL_PAINT = [0x1f6feb, 0x2f9e44, 0xf0c419, 0xf4f1ea, 0xe36b2c, 0x7b4dff, 0x1aa6a6];
+
+function makeRival(seed: string) {
+  const group = new THREE.Group();
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash + seed.charCodeAt(i) * (i + 3)) % RIVAL_PAINT.length;
+  const paint = RIVAL_PAINT[hash];
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), mat(paint, { metalness: 0.35, roughness: 0.28 }));
+  body.scale.set(0.9, 0.72, 1.4);
+  body.position.set(0, 0.5, -0.08);
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), mat(paint, { metalness: 0.3, roughness: 0.3 }));
+  shield.scale.set(0.95, 1.1, 0.72);
+  shield.position.set(0, 0.66, 0.4);
+  const seat = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mat(0x171717));
+  seat.scale.set(1, 0.4, 1.3);
+  seat.position.set(0, 0.74, -0.18);
+  const rider = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.3, 3, 6), mat(hash % 2 ? 0x1d2a44 : 0x1a1a1a));
+  rider.position.set(0, 1.08, -0.1);
+  rider.rotation.x = 0.25;
+  const lid = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), mat(hash % 3 === 0 ? 0xf4f4f4 : 0x202020));
+  lid.position.set(0, 1.42, -0.04);
+  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat(0xff2a2a, { emissive: 0xd41414, emissiveIntensity: 1.1 }));
+  tail.position.set(0, 0.52, -0.52);
+  group.add(seat, tail);
+  const spin: THREE.Object3D[] = [];
+  for (const z of [0.5, -0.46]) {
+    const tire = wheel(0.22, 0.06);
+    tire.position.set(0, 0.22, z);
+    group.add(tire);
+    spin.push(tire);
+  }
+  const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.62, 6), mat(0xd8dee4, { metalness: 0.6 }));
+  bars.rotation.z = Math.PI / 2;
+  bars.position.set(0, 1.02, 0.34);
+  group.add(body, shield, rider, lid, bars);
+  group.scale.setScalar(1.18);
+  group.userData.spin = spin;
+  return group;
+}
+
+export function makeBunting() {
+  const group = new THREE.Group();
+  const colors = [0xe23b3b, 0xf0c419, 0x2f9e44, 0x2f6fdb, 0xf4f1ea];
+  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 8.4, 5), mat(0x3a2a1c));
+  rope.rotation.z = Math.PI / 2;
+  rope.position.y = 5.58;
+  group.add(rope);
+  for (const x of [-4.15, 4.15]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 5.5, 6), mat(0x5a4634));
+    pole.position.set(x, 2.75, 0);
+    group.add(pole);
+  }
+  for (let i = 0; i < 9; i++) {
+    const flag = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 3), mat(colors[i % colors.length], { roughness: 0.7 }));
+    flag.rotation.x = Math.PI;
+    flag.position.set(-3.4 + i * 0.85, 5.28, 0);
+    group.add(flag);
+  }
+  return group;
+}
+
+export function makeBloom() {
+  const group = new THREE.Group();
+  const leaf = mat(0x2f7a38, { roughness: 0.8 });
+  const flower = mat(0xe23b9a, { roughness: 0.55 });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.7, 6), mat(0x6a4228));
+  trunk.position.y = 0.35;
+  group.add(trunk);
+  for (let i = 0; i < 7; i++) {
+    const blob = new THREE.Mesh(new THREE.SphereGeometry(0.32 + (i % 2) * 0.1, 8, 6), i % 2 ? flower : leaf);
+    blob.position.set((i - 3) * 0.2, 0.7 + (i % 3) * 0.14, (i % 2) * 0.14);
+    group.add(blob);
+  }
+  return group;
+}
+
 export function makeShack() {
   const group = new THREE.Group();
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.1, 2.5), new THREE.MeshLambertMaterial({ color: 0xc4a06a }));
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.1, 2.5), mat(0xc4a06a));
   wall.position.y = 1.05;
-  const plank = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 2.6), new THREE.MeshLambertMaterial({ color: 0x8a6238 }));
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 2.6), mat(0x8a6238));
   plank.position.y = 2.12;
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.5, 0.85, 4), new THREE.MeshLambertMaterial({ map: roofTexture() }));
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.5, 0.85, 4), new THREE.MeshToonMaterial({ map: roofTexture(), gradientMap: TOON }));
   roof.position.y = 2.55;
   roof.rotation.y = Math.PI / 4;
-  const awning = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, 1.1), new THREE.MeshLambertMaterial({ color: 0xd23b2f }));
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, 1.1), mat(0xd23b2f));
   awning.position.set(0, 1.85, 1.5);
   awning.rotation.x = 0.25;
   const sign = new THREE.Mesh(

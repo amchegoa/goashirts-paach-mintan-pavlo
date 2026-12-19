@@ -1,7 +1,7 @@
 import { createAutopilot } from "../shared/autopilot.js";
 import { CIRCUITS, HELMETS, TEES, VEHICLES, circuitById, playableCircuits } from "../shared/circuits.js";
 import { riddleFor } from "../shared/riddles.js";
-import { applyPitstop, bitsOf, createRun, resultOf, step } from "../shared/sim.js";
+import { applyPitstop, bitsOf, createRun, kmhOf, resultOf, step } from "../shared/sim.js";
 import { GarageView } from "./garage";
 import { mountGoaMap, refreshGoaMap } from "./map";
 import { CircuitWorld } from "./world";
@@ -89,7 +89,7 @@ function mountCircuit(id: string) {
   state.lastBits = 0;
   state.pitChoice = null;
   showAttract();
-  world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles);
+  world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost);
 }
 
 function hearts() {
@@ -97,6 +97,11 @@ function hearts() {
   document.querySelector("#hud-score")!.textContent = String(run.score);
   const pct = Math.min(100, Math.round((run.z / run.length) * 100));
   document.querySelector("#hud-progress")!.textContent = `${pct}%`;
+  document.querySelector("#hud-kmh")!.textContent = String(kmhOf(run.speed));
+  document.querySelector("#hud-place")!.textContent = `${run.place}/8`;
+  const lines = document.querySelector<HTMLElement>("#speedlines")!;
+  const rush = run.boost > 0 || run.speed > 540;
+  lines.classList.toggle("on", rush && state.mode === "run");
 }
 
 async function startRanked() {
@@ -243,7 +248,7 @@ function tick(now: number) {
       acc -= 1 / 60;
       if (run.state !== "run") break;
     }
-    world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles);
+    world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost);
     world.render(now);
     if (state.mode === "run") hearts();
     if (run.state !== "run" && state.mode === "run") finishRun();
@@ -252,7 +257,7 @@ function tick(now: number) {
       pilot = createAutopilot();
     }
   } else if (world) {
-    if (state.mode === "pitstop") world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles);
+    if (state.mode === "pitstop") world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost);
     world.render(now);
   }
 
