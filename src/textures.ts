@@ -73,24 +73,40 @@ export function signTexture(text: string) {
 
 export function asphaltTexture() {
   const { el, ctx } = canvas(256, 256);
-  ctx.fillStyle = "#2a2a2c";
+  ctx.fillStyle = "#242426";
   ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1400; i++) {
-    const shade = 28 + Math.floor(Math.random() * 36);
-    ctx.fillStyle = `rgb(${shade},${shade},${shade + 2})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 1.4, 1.4);
+  for (let i = 0; i < 2800; i++) {
+    const shade = 22 + Math.floor(Math.random() * 48);
+    ctx.fillStyle = `rgb(${shade},${shade},${shade + 4})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 1.4 + Math.random(), 1.4);
   }
-  return finish(el, 8, 28);
+  ctx.strokeStyle = "rgba(12,12,12,0.42)";
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 9; i++) {
+    ctx.beginPath();
+    ctx.moveTo(Math.random() * 256, Math.random() * 256);
+    ctx.lineTo(Math.random() * 256, Math.random() * 256);
+    ctx.stroke();
+  }
+  const sheen = ctx.createLinearGradient(0, 0, 256, 0);
+  sheen.addColorStop(0, "rgba(255,255,255,0)");
+  sheen.addColorStop(0.5, "rgba(255,236,200,0.07)");
+  sheen.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 256, 256);
+  return finish(el, 7, 42);
 }
 
 export function sandTexture() {
   const { el, ctx } = canvas(256, 256);
-  ctx.fillStyle = "#d7bc86";
+  ctx.fillStyle = "#e0c48a";
   ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 900; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? "#e6cf9c" : "#c9a86e";
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? "#f0d7a4" : "#c9a066";
     ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
+  ctx.fillStyle = "rgba(168, 92, 52, 0.18)";
+  for (let i = 0; i < 12; i++) ctx.fillRect(Math.random() * 256, Math.random() * 256, 28, 10);
   return finish(el, 18, 18);
 }
 
@@ -105,14 +121,28 @@ export function grassTexture() {
   return finish(el, 16, 16);
 }
 
+export function lateriteTexture() {
+  const { el, ctx } = canvas(256, 256);
+  ctx.fillStyle = "#c9845a";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? "#d9a06e" : "#a86442";
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 2);
+  }
+  ctx.fillStyle = "rgba(90, 120, 62, 0.28)";
+  for (let i = 0; i < 16; i++) ctx.fillRect(Math.random() * 256, Math.random() * 256, 22, 8);
+  return finish(el, 14, 14);
+}
+
 export function facadeTexture(wall: string, shutter: string) {
   const { el, ctx } = canvas(512, 512);
   ctx.fillStyle = wall;
   ctx.fillRect(0, 0, 512, 512);
   ctx.fillStyle = "#f7f2e8";
-  ctx.fillRect(0, 0, 28, 512);
-  ctx.fillRect(484, 0, 28, 512);
-  ctx.fillRect(0, 0, 512, 22);
+  ctx.fillRect(0, 0, 36, 512);
+  ctx.fillRect(476, 0, 36, 512);
+  ctx.fillRect(0, 0, 512, 28);
+  ctx.fillRect(0, 248, 512, 16);
   const drawWindow = (x: number, y: number) => {
     ctx.fillStyle = "#f4efe4";
     ctx.beginPath();
@@ -125,8 +155,10 @@ export function facadeTexture(wall: string, shutter: string) {
     ctx.fillStyle = shutter;
     ctx.fillRect(x - 10, y + 24, 12, 56);
     ctx.fillRect(x + 70, y + 24, 12, 56);
-    ctx.fillStyle = "#7ea0b4";
+    ctx.fillStyle = "#3d6f88";
     ctx.fillRect(x + 16, y + 34, 40, 36);
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.fillRect(x + 18, y + 36, 12, 14);
   };
   drawWindow(78, 70);
   drawWindow(250, 70);
@@ -215,18 +247,20 @@ export function fallTexture() {
 export function waterTexture() {
   const { el, ctx } = canvas(256, 256);
   const gradient = ctx.createLinearGradient(0, 0, 256, 256);
-  gradient.addColorStop(0, "#1f6f8c");
-  gradient.addColorStop(0.5, "#3d97b0");
-  gradient.addColorStop(1, "#246f86");
+  gradient.addColorStop(0, "#12b7c4");
+  gradient.addColorStop(0.45, "#3ad4cf");
+  gradient.addColorStop(1, "#0e8eae");
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = "rgba(255,255,255,0.28)";
-  ctx.lineWidth = 2;
-  for (let y = 12; y < 256; y += 18) {
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  ctx.lineWidth = 2.4;
+  for (let y = 8; y < 256; y += 12) {
     ctx.beginPath();
-    for (let x = 0; x <= 256; x += 8) ctx.lineTo(x, y + Math.sin(x * 0.08 + y) * 3);
+    for (let x = 0; x <= 256; x += 8) ctx.lineTo(x, y + Math.sin(x * 0.11 + y) * 5);
     ctx.stroke();
   }
+  ctx.fillStyle = "rgba(255,255,255,0.72)";
+  for (let i = 0; i < 28; i++) ctx.fillRect((i * 37) % 256, (i * 53) % 256, 14, 3);
   return finish(el, 6, 10);
 }
 

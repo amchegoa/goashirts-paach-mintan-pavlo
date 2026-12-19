@@ -23,6 +23,7 @@ test("a rider finishes each playable circuit and replay matches", () => {
     const seed = seedFor(circuit.id, "2026-12-19");
     const ridden = drive(circuit.id, seed, createRider());
     assert.equal(ridden.result.finishState, "PAVLO", `${circuit.id} ${ridden.run.reason} z ${ridden.run.z}`);
+    assert.ok(ridden.result.finishMs >= 60000 && ridden.result.finishMs <= 85000, `${circuit.id} ${ridden.result.finishMs}`);
     const again = replay(circuit.id, seed, ridden.events, null);
     assert.equal(again.result.score, ridden.result.score);
     assert.equal(again.result.finishMs, ridden.result.finishMs);

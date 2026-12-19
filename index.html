@@ -15,14 +15,16 @@
   <body>
     <div id="app">
       <canvas id="view"></canvas>
+      <div id="speedlines" class="speedlines" aria-hidden="true"></div>
       <div id="hud" class="hud">
         <div class="hud-top">
           <div>
             <p class="kicker" id="hud-circuit">Morjim Circuit</p>
-            <p class="hud-score"><span id="hud-score">0</span> · <span id="hud-progress">0%</span></p>
+            <p class="hud-score"><span id="hud-score">0</span> · <span id="hud-progress">0%</span> · <span id="hud-place">8/8</span></p>
           </div>
           <p class="hearts" id="hud-hearts" aria-label="Goan luck">♥ ♥ ♥</p>
         </div>
+        <p class="kmh"><span id="hud-kmh">93</span><small>KM/H</small></p>
       </div>
       <div id="attract" class="attract">
         <p class="wordmark">goashirts</p>

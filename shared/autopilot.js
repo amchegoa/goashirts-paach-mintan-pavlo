@@ -37,7 +37,7 @@ export function createAutopilot() {
         if (!ob.jumpable || ob.passed || ob.taken) continue;
         if (Math.abs(run.laneMilli - ob.lane * 1000) >= ob.half + PLAYER_HALF) continue;
         const gap = ob.z - (ob.depth >> 1) - (run.z + 1400);
-        if (gap > -200 && gap < 2600) jump = true;
+        if (gap > -200 && gap < Math.max(2600, run.speed * 9)) jump = true;
       }
     }
     jumpPulse = jump;
