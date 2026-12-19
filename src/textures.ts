@@ -116,6 +116,21 @@ export function plateTexture(code: string) {
   return finish(el);
 }
 
+export function rentPlateTexture(code: string) {
+  const { el, ctx } = canvas(256, 128);
+  ctx.fillStyle = "#111111";
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = "#f0c419";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(6, 6, 244, 116);
+  ctx.fillStyle = "#f0c419";
+  ctx.font = "700 52px Poppins, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(code, 128, 70);
+  return finish(el);
+}
+
 export function teeTexture(name: string) {
   const { el, ctx } = canvas(1024, 1024);
   ctx.fillStyle = "#121212";

@@ -3,7 +3,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { routePoint } from "../shared/circuits.js";
-import { makeBillboard, makeBloom, makeBunting, makeCheckpointGantry, makeHouse, makeJungleTree, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack } from "./models";
+import { makeAdGantry, makeBillboard, makeBloom, makeBunting, makeChapel, makeCheckpointGantry, makeHouse, makeJungleTree, makeKhuris, makeMilestone, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack } from "./models";
 import { fallTexture, grassTexture, sandTexture, signTexture, tileTexture, type PaintedTextures } from "./textures";
 
 type Circuit = {
@@ -284,6 +284,11 @@ export class CircuitWorld {
   private landBounce = 0;
   private lastPlace = 8;
   private skyDome: THREE.Object3D | null = null;
+  private finishGantry: THREE.Object3D | null = null;
+  private groundShadow: THREE.Mesh | null = null;
+  private draftRing: THREE.Mesh | null = null;
+  private confetti: THREE.Points | null = null;
+  celebrate = 0;
 
   constructor(canvas: HTMLCanvasElement, circuit: Circuit, tee: string, helmet: string, painted: PaintedTextures | null = null) {
     this.canvas = canvas;
@@ -378,9 +383,23 @@ export class CircuitWorld {
     this.dress();
     this.setPieces();
     this.scooter.traverse((node) => {
-      if (node instanceof THREE.Mesh) node.castShadow = true;
+      if (node instanceof THREE.Mesh) node.castShadow = false;
     });
     this.scene.add(this.scooter);
+    this.draftRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.7, 0.035, 8, 20),
+      new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85 }),
+    );
+    this.draftRing.rotation.x = Math.PI / 2;
+    this.draftRing.visible = false;
+    this.scene.add(this.draftRing);
+    const confettiCount = 80;
+    const confettiPos = new Float32Array(confettiCount * 3);
+    const confettiGeo = new THREE.BufferGeometry();
+    confettiGeo.setAttribute("position", new THREE.BufferAttribute(confettiPos, 3));
+    this.confetti = new THREE.Points(confettiGeo, new THREE.PointsMaterial({ color: 0xffe08a, size: 0.16, transparent: true, opacity: 0.95 }));
+    this.confetti.visible = false;
+    this.scene.add(this.confetti);
   }
 
   private hills() {
@@ -467,11 +486,11 @@ export class CircuitWorld {
 
     const hoardings = [
       ["goashirts.com", "GOA, LIKE NOWHERE ELSE"],
-      ["PATRAO", "goashirts"],
-      ["SUSEGAD", "goashirts"],
       ["PAACH MINTAN PAVLO", "goashirts"],
-      ["Cafe Tato", "PITSTOP"],
-      ["Healthkey Lab", "PITSTOP"],
+      ["Cafe Tato", "PANJIM"],
+      ["Healthkey Lab", "GOA"],
+      ["Crown Medical", "GOA"],
+      ["PATRAO", "goashirts"],
     ];
     for (let metre = 22; metre < lengthM - 10; metre += 22) {
       const point = sampleMeters(circuit, metre);
@@ -483,17 +502,55 @@ export class CircuitWorld {
     }
 
     hoardings.forEach((lines, index) => {
-      const point = sampleMeters(circuit, 28 + index * Math.max(42, lengthM / 8));
+      const metre = 36 + index * Math.max(48, lengthM / 7);
+      const point = sampleMeters(circuit, metre);
       const board = makeBillboard(lines);
       const side = index % 2 === 0 ? 1 : -1;
       const boardSide = circuit.sea ? 1 : side;
-      const at = offset(point, boardSide * 7.6);
+      const at = offset(point, boardSide * 4.6);
       board.position.copy(at);
-      board.lookAt(point.x, at.y + 1.2, point.z);
-      board.rotateY(boardSide * (Math.PI / 9));
+      board.rotation.y = Math.atan2(point.tx, point.tz) + Math.PI;
+      board.rotateY(boardSide * (Math.PI / 15));
       this.scene.add(board);
-      this.scenery.push({ node: board, z: 28 + index * Math.max(42, lengthM / 8) });
+      this.scenery.push({ node: board, z: metre });
     });
+
+    for (let metre = 28; metre < lengthM - 40; metre += 520) {
+      const point = sampleMeters(circuit, metre);
+      const lines = hoardings[Math.floor(metre / 520) % hoardings.length];
+      const gantry = makeAdGantry(lines);
+      gantry.position.copy(offset(point, 0, 0));
+      gantry.rotation.y = Math.atan2(point.tx, point.tz) + Math.PI;
+      this.scene.add(gantry);
+      this.scenery.push({ node: gantry, z: metre });
+    }
+
+    const marks = circuit.id === "panjim"
+      ? ["← FONTAINHAS", "PANJIM 14 KM ↑", "SUSEGAD ZONE"]
+      : circuit.id === "morjim"
+        ? ["← MORJIM BEACH", "ASHWEM 2 KM ↑", "PAACH MINTAN PAVLO"]
+        : [`← ${circuit.id.toUpperCase()}`, "GOA GRAND PRIX", "SUSEGAD ZONE"];
+    marks.forEach((text, index) => {
+      const metre = 64 + index * 180;
+      const point = sampleMeters(circuit, metre);
+      const mark = makeMilestone(text);
+      const at = offset(point, circuit.sea ? 5.1 : -5.1);
+      mark.position.copy(at);
+      mark.rotation.y = Math.atan2(point.tx, point.tz) + Math.PI;
+      this.scene.add(mark);
+      this.scenery.push({ node: mark, z: metre });
+    });
+
+    for (let metre = 90; metre < lengthM - 30; metre += 210) {
+      const point = sampleMeters(circuit, metre);
+      const chapel = metre % 420 < 210 ? makeChapel() : makeKhuris();
+      const side = circuit.sea ? 1 : metre % 420 < 210 ? 1 : -1;
+      const at = offset(point, side * 8.4);
+      chapel.position.copy(at);
+      chapel.rotation.y = Math.atan2(point.tx, point.tz) + Math.PI;
+      this.scene.add(chapel);
+      this.scenery.push({ node: chapel, z: metre });
+    }
 
     circuit.signs.forEach((text, index) => {
       const point = sampleMeters(circuit, 50 + index * 70);
@@ -515,25 +572,38 @@ export class CircuitWorld {
 
     for (const metres of [36, circuit.length / 2000, circuit.length / 1000 - 8]) {
       const pitPoint = sampleMeters(circuit, metres);
-      const gantry = makeCheckpointGantry(metres < 40 ? "CHECKPOINT" : metres > circuit.length / 1000 - 20 ? "FINISH" : "PITSTOP");
+      const gantry = makeCheckpointGantry(metres < 40 ? "CHECKPOINT" : metres > circuit.length / 1000 - 20 ? "FINISH" : "PITSTOP", "goashirts");
       gantry.position.copy(offset(pitPoint, 0, 0));
-      gantry.rotation.y = Math.atan2(pitPoint.tx, pitPoint.tz);
+      gantry.rotation.y = Math.atan2(pitPoint.tx, pitPoint.tz) + Math.PI;
       this.scene.add(gantry);
       const bay = makePitstopBay();
       bay.position.copy(offset(pitPoint, 7.6, 0));
       bay.rotation.y = Math.atan2(pitPoint.tx, pitPoint.tz);
       this.scene.add(bay);
     }
+    const finishAt = lengthM + 10;
+    const finishPoint = sampleMeters(circuit, Math.min(lengthM - 1, finishAt));
+    const finish = makeCheckpointGantry("FINISH — GOA GRAND PRIX", "goashirts");
+    const finishPos = offset(finishPoint, 0, 0);
+    finishPos.x += finishPoint.tx * 12;
+    finishPos.z += finishPoint.tz * 12;
+    finish.position.copy(finishPos);
+    finish.rotation.y = Math.atan2(finishPoint.tx, finishPoint.tz) + Math.PI;
+    this.scene.add(finish);
+    this.finishGantry = finish;
   }
 
   private beachShacks() {
     const lengthM = this.circuit.length / 1000;
+    const labels = ["FISH THALI", "CHILLED BEER", "MORJIM SHACK", "SUSEGAD"];
     for (let metre = 24; metre < lengthM; metre += 36) {
       const point = sampleMeters(this.circuit, metre);
-      const shack = makeShack();
-      shack.position.copy(offset(point, 12.2));
-      shack.lookAt(point.x, shack.position.y, point.z);
+      const shack = makeShack(labels[Math.floor(metre / 36) % labels.length]);
+      shack.position.copy(offset(point, this.circuit.sea ? -6.3 : 8.2));
+      shack.scale.setScalar(1.15);
+      shack.rotation.y = Math.atan2(point.tx, point.tz) + Math.PI;
       this.scene.add(shack);
+      this.scenery.push({ node: shack, z: metre });
     }
   }
 
@@ -1004,7 +1074,7 @@ export class CircuitWorld {
     }
   }
 
-  sync(zMm: number, laneMilli: number, jumpY: number, obstacles: Obstacle[], speed = 0, boost = 0) {
+  sync(zMm: number, laneMilli: number, jumpY: number, obstacles: Obstacle[], speed = 0, boost = 0, ride: { tuck?: boolean; patrao?: boolean; drafting?: boolean; invuln?: number } = {}) {
     const point = sampleMeters(this.circuit, zMm / 1000);
     const lane = (laneMilli / 1000) * LANE_M;
     const hop = jumpY / JUMP_SCALE;
@@ -1016,6 +1086,14 @@ export class CircuitWorld {
     this.wasAir = airborne;
     this.landBounce *= 0.82;
     this.scooter.position.copy(offset(point, lane, 0.04 + hop + this.landBounce));
+    if (this.groundShadow) this.groundShadow.visible = false;
+    if (this.draftRing) {
+      this.draftRing.visible = !!ride.drafting;
+      this.draftRing.position.copy(offset(point, lane, 0.7));
+      this.draftRing.position.x += point.tx * 2.4;
+      this.draftRing.position.z += point.tz * 2.4;
+    }
+    this.scooter.visible = !(ride.invuln && ride.invuln % 6 < 3);
     this.sun.position.copy(offset(point, -14, 26));
     this.sun.target.position.copy(offset(point, 0, 0));
     this.sun.target.updateMatrixWorld();
@@ -1044,8 +1122,11 @@ export class CircuitWorld {
     const rider = this.scooter.userData.rider as THREE.Group;
     const lean = THREE.MathUtils.clamp((laneMilli - this.lastLane) * 0.012, -0.32, 0.32);
     const bank = lean + (laneMilli / 1000) * 0.1;
-    this.scooter.rotation.z = THREE.MathUtils.lerp(this.scooter.rotation.z, bank, 0.22);
-    rider.rotation.z = THREE.MathUtils.lerp(rider.rotation.z, bank * 0.55, 0.22);
+    this.scooter.rotation.z = THREE.MathUtils.lerp(this.scooter.rotation.z, bank, 0.38);
+    rider.rotation.z = THREE.MathUtils.lerp(rider.rotation.z, bank * 0.55, 0.32);
+    const wheelie = boost > 40 || hop > 0.08 ? -0.16 : 0;
+    this.scooter.rotation.x = THREE.MathUtils.lerp(this.scooter.rotation.x, wheelie, 0.2);
+    rider.rotation.x = THREE.MathUtils.lerp(rider.rotation.x, ride.tuck ? 0.42 : 0, 0.25);
     this.lastLane = laneMilli;
 
     const portrait = this.camera.aspect < 0.8;
@@ -1074,7 +1155,7 @@ export class CircuitWorld {
     }
     const flames = this.scooter.userData.flame as THREE.Object3D[] | undefined;
     if (flames) {
-      const lit = boost > 0 || speed > 540;
+      const lit = boost > 0 || speed > 540 || !!ride.patrao;
       for (const flame of flames) {
         flame.visible = lit;
         flame.scale.setScalar(boost > 0 ? 1.35 : 1);
@@ -1103,7 +1184,7 @@ export class CircuitWorld {
       seen.add(item.id);
       let mesh = this.obstacles.get(item.id);
       if (!mesh) {
-        mesh = makeObstacle(item.kind, `${this.circuit.rto} ${item.id}`);
+        mesh = makeObstacle(item.kind, `${this.circuit.rto} ${item.id}`, this.circuit.id);
         mesh.traverse((node) => {
           if (node instanceof THREE.Mesh) node.castShadow = true;
         });
@@ -1119,6 +1200,11 @@ export class CircuitWorld {
       if (wheels) {
         for (const wheel of wheels) wheel.rotation.x += 0.18;
       }
+      const beacon = mesh.userData.beacon as THREE.Mesh | undefined;
+      if (beacon) beacon.visible = Math.floor(performance.now() / 180) % 2 === 0;
+      const orb = mesh.userData.orb as THREE.Object3D | undefined;
+      if (orb) orb.rotation.y += 0.08;
+      if (item.kind === "boost") mesh.position.y += Math.sin(performance.now() * 0.008) * 0.01;
     }
     for (const [id, mesh] of this.obstacles) {
       if (!seen.has(id)) {
@@ -1191,6 +1277,16 @@ export class CircuitWorld {
       const crown = palm.userData.crown as THREE.Group | undefined;
       if (crown) crown.rotation.z = sway;
     }
+    if (this.celebrate > 0 && this.confetti) {
+      this.confetti.visible = true;
+      const attr = this.confetti.geometry.getAttribute("position");
+      for (let i = 0; i < attr.count; i++) {
+        attr.setXYZ(i, (Math.random() - 0.5) * 6, 1 + Math.random() * 3, (Math.random() - 0.5) * 4);
+      }
+      attr.needsUpdate = true;
+      this.confetti.position.copy(this.scooter.position);
+      this.celebrate -= 0.016;
+    } else if (this.confetti) this.confetti.visible = false;
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }

@@ -48,6 +48,12 @@ body { overflow: hidden; touch-action: none; }
   transition: opacity 0.12s linear; }
 .speedlines.on { opacity: 1; }
 .mute { position: fixed; left: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 4; width: 36px; height: 36px; border: 1px solid rgba(255,255,255,0.7); border-radius: 999px; background: rgba(18,18,18,0.55); color: #fff; font-size: 16px; }
+.heat { position: absolute; left: 16px; top: calc(54px + env(safe-area-inset-top)); margin: 0; padding: 4px 8px; border-radius: 999px; background: rgba(18,18,18,0.55); border: 1px solid rgba(255,224,138,0.8); font-family: Poppins, sans-serif; font-size: 12px; letter-spacing: 0.08em; }
+.horn { position: fixed; right: 14px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 5; width: 74px; height: 74px; border-radius: 999px; border: 3px solid #ffe08a; background: rgba(18,18,18,0.72); color: #ffe08a; font-family: Poppins, sans-serif; font-weight: 700; font-size: 12px; }
+.horn.cool { opacity: 0.45; }
+.callout { position: fixed; left: 50%; top: 28%; transform: translateX(-50%); margin: 0; z-index: 6; padding: 8px 14px; border-radius: 12px; background: rgba(18,18,18,0.72); color: #ffe08a; font-family: Poppins, sans-serif; font-weight: 700; letter-spacing: 0.06em; pointer-events: none; }
+.patrao-tint { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 40%, rgba(255, 176, 64, 0.18), rgba(255, 120, 40, 0.08)); z-index: 2; }
+.speedlines.sprint { opacity: 1; background: repeating-conic-gradient(from 0deg at 50% 62%, rgba(255,255,255,0) 0deg 5deg, rgba(255,236,180,0.62) 5deg 6.4deg); }
 
 .attract { position: fixed; left: 12px; right: 12px; bottom: calc(6px + env(safe-area-inset-bottom)); text-align: center; pointer-events: none; text-shadow: 0 1px 10px rgba(0,0,0,0.75); padding: 18px 8px 6px; background: linear-gradient(transparent 0%, rgba(18,18,18,0.18) 28%, rgba(18,18,18,0.62) 62%); border-radius: 18px; }
 .attract .play, .attract-nav, .attract button { pointer-events: auto; }

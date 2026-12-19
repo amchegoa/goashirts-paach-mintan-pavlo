@@ -1,4 +1,4 @@
-type Cue = "lane" | "jump" | "boost" | "pickup" | "near" | "bump" | "ramp";
+type Cue = "lane" | "jump" | "boost" | "pickup" | "near" | "bump" | "ramp" | "cutmar" | "honk" | "turbo" | "patrao" | "smash" | "sprint" | "finish" | "clear" | "coin";
 
 export class RideAudio {
   private ctx: AudioContext | null = null;
@@ -74,6 +74,20 @@ export class RideAudio {
       this.tone(784, 0.09, 0.05, "sine");
       this.tone(1174, 0.12, 0.035, "triangle");
     } else if (kind === "bump") this.tone(140, 0.12, 0.06, "square");
+    else if (kind === "cutmar" || kind === "turbo") {
+      this.noise(0.18, 1200, 0.07);
+      this.tone(520, 0.12, 0.05, "sawtooth");
+    } else if (kind === "honk") {
+      this.tone(740, 0.09, 0.06, "square");
+      this.tone(980, 0.11, 0.05, "square");
+    } else if (kind === "patrao" || kind === "finish" || kind === "sprint") {
+      this.tone(523, 0.12, 0.05, "triangle");
+      this.tone(784, 0.16, 0.045, "sine");
+      this.tone(1046, 0.2, 0.04, "triangle");
+    } else if (kind === "smash" || kind === "clear" || kind === "coin") {
+      this.tone(880, 0.1, 0.05, "sine");
+      this.tone(1320, 0.12, 0.03, "triangle");
+    }
   }
 
   private tone(freq: number, dur: number, gain: number, type: OscillatorType) {
