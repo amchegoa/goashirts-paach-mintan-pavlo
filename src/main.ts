@@ -252,6 +252,7 @@ function tick(now: number) {
       pilot = createAutopilot();
     }
   } else if (world) {
+    if (state.mode === "pitstop") world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles);
     world.render(now);
   }
 
@@ -285,7 +286,7 @@ function pulse(which: "left" | "right" | "jump") {
   keys[which] = true;
   window.setTimeout(() => {
     keys[which] = false;
-  }, 80);
+  }, 220);
 }
 
 function fillGarage() {
@@ -511,7 +512,7 @@ window.addEventListener("keyup", (event) => {
 canvas.addEventListener("pointerdown", (event) => {
   swipe = { x: event.clientX, y: event.clientY };
 });
-canvas.addEventListener("pointerup", (event) => onSwipeEnd(event.clientX, event.clientY));
+window.addEventListener("pointerup", (event) => onSwipeEnd(event.clientX, event.clientY));
 window.addEventListener("resize", () => {
   world?.resize();
   garage?.resize();
@@ -545,7 +546,8 @@ async function boot() {
 }
 
 if (new URLSearchParams(location.search).get("qa") === "1") {
-  (window as unknown as { __ggp?: () => typeof run }).__ggp = () => run;
+  (window as unknown as { __ggp?: () => typeof run; __ggpView?: () => ReturnType<CircuitWorld["screenState"]> | null }).__ggp = () => run;
+  (window as unknown as { __ggpView?: () => ReturnType<CircuitWorld["screenState"]> | null }).__ggpView = () => world?.screenState() ?? null;
 }
 boot();
 hud.classList.remove("hidden");

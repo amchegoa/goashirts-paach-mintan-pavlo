@@ -58,6 +58,12 @@ body { overflow: hidden; touch-action: none; }
 .attract-nav button { min-width: 44px; }
 
 .sheet, .panel { position: fixed; inset: 0; background: rgba(18,18,18,0.92); color: #fff; padding: calc(20px + env(safe-area-inset-top)) 18px 24px; overflow: auto; }
+#pitstop.sheet { inset: auto 8px 8px; top: auto; max-height: 26%; background: rgba(18,18,18,0.92); border-radius: 16px; padding: 8px 10px 10px; }
+#pitstop h2 { font-size: 16px; margin: 0 0 2px; }
+#pitstop #pit-q { margin: 0; font-size: 13px; line-height: 1.25; }
+#pitstop .timer { font-size: 15px; }
+#pitstop .options { gap: 4px; margin: 6px 0; }
+#pitstop .options button { padding: 7px 10px; font-size: 14px; border-radius: 10px; }
 .panel { background: #f5f5f5; color: #121212; }
 .sheet h2, .panel h2 { font-family: Poppins, sans-serif; margin: 6px 0 10px; }
 .options { display: grid; gap: 8px; margin: 12px 0; }

@@ -286,36 +286,83 @@ export function makeObstacle(kind: string, plate: string) {
       group.add(leg, hoof);
     }
     group.add(body, hump, head, earL, earR, snout, hornL, hornR, spot, spot2, tail, shadow(0.85));
-  } else if (kind === "scooter") {
-    const mini = makeScooter(plate, "GOA", "black");
-    mini.scale.setScalar(0.92);
-    group.add(mini, shadow(0.8));
+  } else if (kind === "taxi" || kind === "hatch" || kind === "jeep" || kind === "delivery") {
+    const traffic = makeTraffic(kind);
+    group.add(traffic, shadow(kind === "delivery" ? 0.7 : 1.15));
+    group.userData.spin = traffic.userData.spin;
   } else if (kind === "barrier") {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 0.1), mat(0xf2f2f2));
-    rail.position.y = 0.82;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 0.11), mat(0xd23b2f));
-    stripe.position.y = 0.64;
-    const rail2 = rail.clone();
-    rail2.position.y = 0.46;
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.08), mat(0xf4f4f4));
-    legL.position.set(-0.62, 0.45, 0);
-    const legR = legL.clone();
-    legR.position.x = 0.62;
-    const footL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.42), mat(0x333333));
-    footL.position.set(-0.62, 0.03, 0);
-    const footR = footL.clone();
-    footR.position.x = 0.62;
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), mat(0xffb000, { emissive: 0xff8a00, emissiveIntensity: 1.1 }));
-    lamp.position.set(0, 0.96, 0);
-    group.add(rail, stripe, rail2, legL, legR, footL, footR, lamp, shadow(0.85));
+    const yellow = mat(0xf2c318, { roughness: 0.42 });
+    const black = mat(0x141414, { roughness: 0.5 });
+    const steel = mat(0x2c2c2c, { metalness: 0.35, roughness: 0.55 });
+    for (const x of [-0.7, 0.7]) {
+      const legA = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.98, 0.08), yellow);
+      legA.position.set(x, 0.5, 0.2);
+      legA.rotation.x = 0.32;
+      const legB = legA.clone();
+      legB.position.z = -0.2;
+      legB.rotation.x = -0.32;
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.58), steel);
+      foot.position.set(x, 0.05, 0);
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.22), mat(0xc4b48a, { roughness: 0.95 }));
+      bag.position.set(x, 0.14, 0.28);
+      group.add(legA, legB, foot, bag);
+    }
+    for (const y of [0.52, 0.86]) {
+      for (let i = 0; i < 7; i++) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.15, 0.07), i % 2 ? black : yellow);
+        band.position.set(-0.6 + i * 0.2, y, 0);
+        group.add(band);
+      }
+      const reflect = new THREE.Mesh(
+        new THREE.BoxGeometry(1.48, 0.035, 0.08),
+        mat(0xfff6d2, { emissive: 0xffe7a0, emissiveIntensity: 0.7, roughness: 0.25 }),
+      );
+      reflect.position.set(0, y + 0.09, 0.01);
+      group.add(reflect);
+    }
+    for (const x of [-1.02, 1.02]) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 10), mat(0xef6a12, { roughness: 0.55 }));
+      cone.position.set(x, 0.24, 0.22);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.06, 10), mat(0xf4f1e8));
+      band.position.set(x, 0.28, 0.22);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.045, 0.28), steel);
+      base.position.set(x, 0.025, 0.22);
+      group.add(cone, band, base);
+    }
+    group.add(shadow(1.05));
   } else if (kind === "pothole") {
-    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.46, 18), mat(0x1c1916, { roughness: 1 }));
-    hole.rotation.x = -Math.PI / 2;
-    hole.position.y = 0.12;
-    const rim = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.52, 18), mat(0x3a342c));
-    rim.rotation.x = -Math.PI / 2;
-    rim.position.y = 0.125;
-    group.add(hole, rim, shadow(0.55));
+    const bowl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.48, 0.64, 0.08, 16),
+      mat(0x090807, { roughness: 1 }),
+    );
+    bowl.position.y = 0.05;
+    const floor = jaggedPatch(0.5, 0x0c0b0a, 0.07);
+    const rim = jaggedPatch(0.78, 0x8a8276, 0.112);
+    const mud = jaggedPatch(0.98, 0x5c4632, 0.094);
+    const lip = jaggedPatch(0.64, 0x2a2724, 0.088);
+    for (let i = 0; i < 14; i++) {
+      const chip = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.045 + (i % 4) * 0.016, 0),
+        mat(i % 2 ? 0x9a9184 : 0x3a342e, { roughness: 1 }),
+      );
+      const angle = i * 0.45;
+      chip.position.set(Math.cos(angle) * (0.72 + (i % 3) * 0.06), 0.118, Math.sin(angle) * (0.66 + (i % 2) * 0.07));
+      chip.rotation.set(i * 0.4, i * 0.7, i * 0.2);
+      group.add(chip);
+    }
+    for (const [x, z, rot, len] of [[0.32, 0.38, 0.7, 0.86], [-0.36, 0.22, -0.9, 0.7], [0.1, -0.42, 0.2, 0.78]] as const) {
+      const crack = new THREE.Mesh(new THREE.BoxGeometry(len, 0.014, 0.034), mat(0x1a1816, { roughness: 1 }));
+      crack.position.set(x, 0.114, z);
+      crack.rotation.y = rot;
+      group.add(crack);
+    }
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.46, 10), mat(0xef6a12, { roughness: 0.55 }));
+    cone.position.set(1.02, 0.3, -0.22);
+    const coneBand = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.06, 10), mat(0xf7f3ea));
+    coneBand.position.set(1.02, 0.34, -0.22);
+    const coneBase = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.045, 0.3), mat(0x222222));
+    coneBase.position.set(1.02, 0.09, -0.22);
+    group.add(mud, rim, lip, bowl, floor, cone, coneBand, coneBase, shadow(1.05));
   } else {
     const bump = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 0.46), mat(0xe0b423));
     bump.position.y = 0.14;
@@ -509,32 +556,124 @@ export function makeBillboard(lines: string[]) {
   return group;
 }
 
-export function makePitstopArch() {
+function jaggedPatch(radius: number, color: number, y: number) {
+  const shape = new THREE.Shape();
+  const steps = 16;
+  for (let i = 0; i <= steps; i++) {
+    const angle = (i / steps) * Math.PI * 2;
+    const wobble = radius * (0.82 + ((i * 13) % 5) * 0.05);
+    const x = Math.cos(angle) * wobble;
+    const z = Math.sin(angle) * wobble;
+    if (i === 0) shape.moveTo(x, z);
+    else shape.lineTo(x, z);
+  }
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat(color, { roughness: 1 }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = y;
+  return mesh;
+}
+
+function makeTraffic(kind: string) {
   const group = new THREE.Group();
-  const steel = mat(0x3a342c, { metalness: 0.45, roughness: 0.4 });
-  const glow = mat(0x2a1c08, { emissive: 0xffb000, emissiveIntensity: 0.55 });
-  const left = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.5, 0.18), steel);
-  left.position.set(-2.2, 1.75, 0);
+  const spin: THREE.Object3D[] = [];
+  const addWheel = (x: number, z: number, radius = 0.28) => {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.16, 10), mat(0x171717, { roughness: 0.9 }));
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(x, radius, z);
+    group.add(wheel);
+    spin.push(wheel);
+  };
+  if (kind === "delivery") {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 1.15), mat(0xf0c419, { roughness: 0.4 }));
+    body.position.y = 0.48;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.42), mat(0x1f6b3a));
+    box.position.set(0, 0.78, -0.42);
+    const rider = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.28, 3, 6), mat(0x2c4a7c));
+    rider.position.set(0, 0.95, 0.02);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(0xf4f4f4));
+    lid.position.set(0, 1.28, 0.02);
+    addWheel(0, 0.42, 0.2);
+    addWheel(0, -0.42, 0.2);
+    group.add(body, box, rider, lid);
+  } else {
+    const paint = kind === "taxi" ? 0xf4f1e6 : kind === "jeep" ? 0x2f3330 : kind === "hatch" ? 0x1c1f24 : 0xc5ced6;
+    const roofPaint = kind === "taxi" ? 0xf0c419 : kind === "jeep" ? 0x3a4038 : 0x2a3036;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.55, kind === "jeep" ? 2.5 : 2.7), mat(paint, { roughness: 0.38 }));
+    body.position.y = 0.52;
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(1.28, kind === "jeep" ? 0.08 : 0.48, kind === "jeep" ? 1.1 : 1.35),
+      mat(roofPaint, { roughness: 0.35 }),
+    );
+    cabin.position.set(0, kind === "jeep" ? 1.18 : 0.98, kind === "jeep" ? -0.15 : -0.05);
+    const glass = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.15, 0.36),
+      mat(0x8eb4c8, { metalness: 0.3, roughness: 0.15, transparent: true, opacity: 0.85 }),
+    );
+    glass.position.set(0, 0.98, kind === "jeep" ? 0.42 : 0.64);
+    const lampL = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mat(0xfff2c4, { emissive: 0xffe08a, emissiveIntensity: 0.7 }));
+    lampL.position.set(-0.48, 0.5, 1.32);
+    const lampR = lampL.clone();
+    lampR.position.x = 0.48;
+    if (kind === "taxi") {
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.52, 0.16, 0.16),
+        new THREE.MeshBasicMaterial({ map: textTexture(["TAXI"], "#111111", "#f0c419", 256, 96) }),
+      );
+      sign.position.set(0, 1.32, 0.08);
+      group.add(sign);
+    }
+    if (kind === "jeep") {
+      const bar = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 12, Math.PI), mat(0x1a1a1a, { metalness: 0.4 }));
+      bar.rotation.y = Math.PI / 2;
+      bar.position.set(0, 0.78, -0.15);
+      group.add(bar);
+    }
+    addWheel(-0.62, 0.85);
+    addWheel(0.62, 0.85);
+    addWheel(-0.62, -0.85);
+    addWheel(0.62, -0.85);
+    group.add(body, cabin, glass, lampL, lampR);
+  }
+  group.userData.spin = spin;
+  return group;
+}
+
+export function makeCheckpointGantry(label: string) {
+  const group = new THREE.Group();
+  const steel = mat(0x3a342c, { metalness: 0.4, roughness: 0.42 });
+  const left = new THREE.Mesh(new THREE.BoxGeometry(0.22, 5.7, 0.22), steel);
+  left.position.set(-4.35, 2.85, 0);
   const right = left.clone();
-  right.position.x = 2.2;
-  const top = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.22, 0.28), glow);
-  top.position.y = 3.5;
-  const canopy = new THREE.Mesh(
-    new THREE.BoxGeometry(4.6, 0.08, 2.2),
-    mat(0x3a2410, { emissive: 0xff9a20, emissiveIntensity: 0.22 }),
-  );
-  canopy.position.set(0, 3.32, 0.7);
-  canopy.rotation.x = -0.12;
+  right.position.x = 4.35;
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.18, 0.22), steel);
+  beam.position.y = 5.62;
   const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.4, 0.58),
+    new THREE.PlaneGeometry(3.8, 0.62),
+    new THREE.MeshBasicMaterial({ map: textTexture([label], "#111111", "#ffd27a", 1024, 256), side: THREE.DoubleSide }),
+  );
+  sign.position.set(0, 5.18, -0.08);
+  sign.rotation.y = Math.PI;
+  group.add(left, right, beam, sign);
+  return group;
+}
+
+export function makePitstopBay() {
+  const group = new THREE.Group();
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.05, 4.4), mat(0x2a2418, { emissive: 0x3a2a10, emissiveIntensity: 0.2 }));
+  pad.position.y = 0.03;
+  const postL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.4, 0.12), mat(0x3a342c));
+  postL.position.set(-1.3, 1.2, -1.6);
+  const postR = postL.clone();
+  postR.position.x = 1.3;
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.1, 2.2), mat(0x5a3a18, { emissive: 0xffb000, emissiveIntensity: 0.25 }));
+  roof.position.set(0, 2.4, -1.4);
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 0.46),
     new THREE.MeshBasicMaterial({ map: textTexture(["PITSTOP"], "#111111", "#ffd27a", 1024, 256), side: THREE.DoubleSide }),
   );
-  sign.position.set(0, 3.52, 0.2);
-  const bay = new THREE.Mesh(
-    new THREE.BoxGeometry(4.2, 0.06, 5.2),
-    mat(0x1a1a1a, { emissive: 0xffb000, emissiveIntensity: 0.28 }),
-  );
-  group.add(left, right, top, canopy, sign, bay);
+  sign.position.set(0, 2.05, -0.4);
+  sign.rotation.y = Math.PI;
+  group.add(pad, postL, postR, roof, sign);
   return group;
 }
 

@@ -5,7 +5,7 @@
 import { circuitById } from "./circuits.js";
 import { riddleFor } from "./riddles.js";
 
-export const SIM_VERSION = 3;
+export const SIM_VERSION = 4;
 export const FPS = 60;
 export const LANE_MM = 1100;
 export const PLAYER_HALF = 170;
@@ -19,9 +19,12 @@ export const MAX_FRAMES = 160 * FPS;
 
 const KINDS = {
   cow: { half: 280, depth: 2000, fatal: true },
-  bus: { half: 380, depth: 6200, fatal: true },
-  scooter: { half: 200, depth: 1600, fatal: true },
-  barrier: { half: 260, depth: 1400, fatal: true },
+  bus: { half: 380, depth: 6200, fatal: true, pace: 42 },
+  taxi: { half: 240, depth: 2200, fatal: true, pace: 68 },
+  hatch: { half: 230, depth: 2000, fatal: true, pace: 74 },
+  jeep: { half: 250, depth: 2300, fatal: true, pace: 62 },
+  delivery: { half: 200, depth: 1600, fatal: true, pace: 58 },
+  barrier: { half: 260, depth: 1400, fatal: true, jumpable: true },
   pothole: { half: 240, depth: 1200, fatal: false, jumpable: true },
   breaker: { half: 280, depth: 1000, fatal: false, jumpable: true },
 };
@@ -54,6 +57,7 @@ function makeItem(id, kind, z, lane) {
     depth: spec.depth,
     fatal: !!spec.fatal,
     jumpable: !!spec.jumpable,
+    pace: spec.pace || 0,
     passed: false,
     taken: false,
   };
@@ -105,15 +109,15 @@ export function generateCourse(circuitId, seed) {
   let id = 1;
   let z = 18000;
   const kinds = circuit.id === "morjim"
-    ? ["cow", "scooter", "pothole", "cow", "breaker"]
+    ? ["cow", "taxi", "pothole", "delivery", "breaker"]
     : circuit.id === "baga"
-      ? ["scooter", "barrier", "bus", "scooter", "pothole", "barrier"]
+      ? ["delivery", "barrier", "bus", "taxi", "pothole", "hatch"]
       : circuit.id === "valpoi"
-        ? ["cow", "bus", "pothole", "scooter", "cow"]
-        : ["bus", "cow", "scooter", "pothole", "breaker", "barrier"];
-  const gap = circuit.id === "morjim" ? 16000 : circuit.id === "valpoi" ? 12000 : 13000;
+        ? ["cow", "bus", "pothole", "jeep", "cow"]
+        : ["bus", "cow", "taxi", "pothole", "breaker", "barrier", "hatch"];
+  const gap = circuit.id === "morjim" ? 30000 : circuit.id === "valpoi" ? 26000 : 28000;
   while (z < circuit.length - 22000) {
-    z += gap + rand(5000);
+    z += gap + rand(7000);
     const kind = kinds[rand(kinds.length)];
     const order = [-1, 0, 1];
     if (rand(2)) order.reverse();
@@ -135,6 +139,12 @@ export function generateCourse(circuitId, seed) {
   }
   if (!obstacles.some((item) => item.kind === "cow")) obstacles.push(makeItem(id++, "cow", 42000, -1));
   if (!obstacles.some((item) => item.kind === "bus")) obstacles.push(makeItem(id++, "bus", 78000, 1));
+  if (kinds.includes("pothole") && !obstacles.some((item) => item.kind === "pothole")) {
+    obstacles.push(makeItem(id++, "pothole", 56000, -1));
+  }
+  if (kinds.includes("barrier") && !obstacles.some((item) => item.kind === "barrier")) {
+    obstacles.push(makeItem(id++, "barrier", 98000, 1));
+  }
   obstacles.sort((a, b) => a.z - b.z || a.lane - b.lane);
   if (!courseSolvable(obstacles, circuit.length)) {
     return obstacles.filter((item) => item.jumpable || item.lane !== 0);
@@ -248,6 +258,9 @@ export function step(run, input) {
     run.fx.push({ k: "pitstop", text: "PITSTOP" });
   }
 
+  for (const ob of run.obstacles) {
+    if (ob.pace && !ob.passed) ob.z += ob.pace;
+  }
   const front = run.z + 1400;
   const back = run.z + 80;
   let ended = false;
