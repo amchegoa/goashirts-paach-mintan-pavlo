@@ -246,36 +246,45 @@ export function makeScooter(plate: string, tee: string, helmet: string) {
   const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.16, 8), chrome);
   muffler.rotation.x = Math.PI / 2;
   muffler.position.set(0.2, 0.34, -0.72);
-  const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.028, 0.16, 7),
-    new THREE.MeshBasicMaterial({ color: 0xff7a18, transparent: true, opacity: 0.85 }),
-  );
-  flame.rotation.x = -Math.PI / 2;
-  flame.position.set(0.2, 0.34, -0.84);
-  const flameCore = new THREE.Mesh(
-    new THREE.ConeGeometry(0.014, 0.09, 7),
-    new THREE.MeshBasicMaterial({ color: 0x7af0ff, transparent: true, opacity: 0.85 }),
-  );
-  flameCore.rotation.x = -Math.PI / 2;
-  flameCore.position.set(0.2, 0.34, -0.8);
-  const flameTail = new THREE.Mesh(
-    new THREE.SphereGeometry(0.018, 6, 5),
-    new THREE.MeshBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.55 }),
-  );
-  flameTail.scale.set(0.7, 0.7, 1.3);
-  flameTail.position.set(0.2, 0.34, -0.9);
-  flame.visible = false;
-  flameCore.visible = false;
-  flameTail.visible = false;
+  const flames: THREE.Object3D[] = [];
+  for (const x of [-0.2, 0.2]) {
+    const pipeSide = pipe.clone();
+    pipeSide.position.x = x;
+    const mufflerSide = muffler.clone();
+    mufflerSide.position.x = x;
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 1.7, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff7a18, transparent: true, opacity: 0.92 }),
+    );
+    flame.rotation.x = -Math.PI / 2;
+    flame.position.set(x, 0.3, -1.55);
+    const flameCore = new THREE.Mesh(
+      new THREE.ConeGeometry(0.05, 0.62, 7),
+      new THREE.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0.95 }),
+    );
+    flameCore.rotation.x = -Math.PI / 2;
+    flameCore.position.set(x, 0.32, -1.12);
+    const flameTail = new THREE.Mesh(
+      new THREE.SphereGeometry(0.045, 6, 5),
+      new THREE.MeshBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.7 }),
+    );
+    flameTail.scale.set(0.8, 0.8, 1.8);
+    flameTail.position.set(x, 0.32, -1.62);
+    flame.visible = false;
+    flameCore.visible = false;
+    flameTail.visible = false;
+    flames.push(flame, flameCore, flameTail);
+    group.add(pipeSide, mufflerSide, flame, flameCore, flameTail);
+  }
 
   group.add(
     floor, tunnel, rearBody, cowlL, cowlR, accent, legShield, shieldLip, seat, stitch, grab,
     fender, frontFender, front, rear, bars, lamp, tail, blinkL, blinkR, plateMesh,
-    rider, pipe, muffler, flame, flameCore, flameTail,
+    rider,
   );
   group.userData.torso = print;
   group.userData.spin = [front, rear];
-  group.userData.flame = [flame, flameCore, flameTail];
+  group.userData.flame = flames;
   const beam = new THREE.Mesh(
     new THREE.ConeGeometry(0.55, 3.2, 12, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xfff1c2, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }),
@@ -422,32 +431,42 @@ export function makeObstacle(kind: string, plate: string, circuitId = "morjim") 
     group.userData.spin = rival.userData.spin;
     group.userData.rider = rival.userData.rider;
   } else if (kind === "boost") {
-    for (let i = 0; i < 3; i++) {
-      const chevron = new THREE.Mesh(
-        new THREE.ConeGeometry(0.28, 0.42, 3),
-        new THREE.MeshBasicMaterial({ color: i === 1 ? 0x7af0ff : 0xffc14a }),
-      );
-      chevron.rotation.x = -Math.PI / 2;
-      chevron.position.set(0, 0.08, -0.42 + i * 0.38);
-      group.add(chevron);
-    }
-    group.add(shadow(0.55));
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.72, 0.07, 8, 22),
+      new THREE.MeshBasicMaterial({ color: 0x3dff8a }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.85;
+    const gold = new THREE.Mesh(
+      new THREE.TorusGeometry(0.52, 0.045, 8, 22),
+      new THREE.MeshBasicMaterial({ color: 0xffd24a }),
+    );
+    gold.rotation.x = Math.PI / 2;
+    gold.position.y = 0.85;
+    const glow = new THREE.Mesh(
+      new THREE.CircleGeometry(0.46, 18),
+      new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = 0.06;
+    group.add(ring, gold, glow, shadow(0.55));
+    group.userData.orb = ring;
   } else if (kind === "ramp") {
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 2.8), mat(0xf0c419, { roughness: 0.45 }));
-    deck.position.set(0, 0.42, 0.1);
-    deck.rotation.x = -0.34;
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.7, 0.18), mat(0x171717));
-    lip.position.set(0, 0.38, 1.35);
-    for (let i = 0; i < 5; i++) {
-      const band = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.04, 0.18), mat(i % 2 ? 0x171717 : 0xffe08a));
-      band.position.set(0, 0.52, -0.9 + i * 0.48);
-      band.rotation.x = -0.34;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.18, 3.6), mat(0xf0c419, { roughness: 0.45 }));
+    deck.position.set(0, 0.62, 0.1);
+    deck.rotation.x = -0.38;
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.05, 0.2), mat(0x171717));
+    lip.position.set(0, 0.55, 1.7);
+    for (let i = 0; i < 7; i++) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(2.72, 0.05, 0.22), mat(i % 2 ? 0x171717 : 0xffe08a));
+      band.position.set(0, 0.74, -1.25 + i * 0.48);
+      band.rotation.x = -0.38;
       group.add(band);
     }
-    for (const x of [-0.95, 0.95]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.6), mat(0xf0c419));
-      rail.position.set(x, 0.72, 0.05);
-      rail.rotation.x = -0.34;
+    for (const x of [-1.32, 1.32]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 3.3), mat(0xf0c419));
+      rail.position.set(x, 0.98, 0.05);
+      rail.rotation.x = -0.38;
       group.add(rail);
     }
     const sign = new THREE.Mesh(
@@ -593,23 +612,21 @@ export function makeObstacle(kind: string, plate: string, circuitId = "morjim") 
     ];
     const bowl = new THREE.Mesh(
       new THREE.LatheGeometry(profile, 26),
-      pbr(0x8a4630, {
-        map: maps?.laterite,
-        normalMap: maps?.lateriteNormal,
-        roughnessMap: maps?.lateriteRough,
-        roughness: 0.94,
+      pbr(0x1a1c1e, {
+        map: maps?.asphalt,
+        roughness: 0.96,
         side: THREE.DoubleSide,
       }),
     );
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(0.46, 20),
-      pbr(0xc4623c, { map: maps?.laterite, normalMap: maps?.lateriteNormal, roughness: 0.96 }),
+      pbr(0x0d0e10, { roughness: 0.98 }),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.272;
     const lip = new THREE.Mesh(
       new THREE.RingGeometry(0.78, 1.16, 26),
-      pbr(0x3a342e, { map: maps?.asphalt, normalMap: maps?.asphaltNormal, roughnessMap: maps?.asphaltRough, roughness: 0.82, side: THREE.DoubleSide }),
+      pbr(0x2a2c30, { roughness: 0.9, side: THREE.DoubleSide }),
     );
     lip.rotation.x = -Math.PI / 2;
     lip.position.y = 0.03;

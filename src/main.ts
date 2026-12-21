@@ -7,8 +7,7 @@ import { mountGoaMap, refreshGoaMap } from "./map";
 import { CircuitWorld } from "./world";
 import { RideAudio } from "./audio";
 import { setPaintedFacade } from "./models";
-import { loadRideModels } from "./assets";
-import { loadPaintedTextures, setSurfaceMaps, type PaintedTextures } from "./textures";
+import { setSurfaceMaps, type PaintedTextures } from "./textures";
 import "./style.css";
 
 type Circuit = ReturnType<typeof circuitById>;
@@ -38,7 +37,7 @@ const state = {
   mode: "attract" as "attract" | "run" | "pitstop" | "result" | "panel" | "finish",
   tee: localStorage.getItem("ggp-tee") || "patrao",
   helmet: localStorage.getItem("ggp-helmet") || "black",
-  cam: (localStorage.getItem("ggp-cam") === "chase" ? "chase" : "helmet") as "helmet" | "chase",
+  cam: (localStorage.getItem("ggp-cam-v6") === "helmet" ? "helmet" : "chase") as "helmet" | "chase",
   smashUntil: 0,
   invite: localStorage.getItem("ggp-invite") === "1",
   cleared: JSON.parse(localStorage.getItem("ggp-cleared") || "[]") as string[],
@@ -97,6 +96,8 @@ function showAttract() {
   document.querySelector("#attract-best")!.textContent = `Personal best ${bestOf(circuit.id)}`;
   document.querySelector("#hud-circuit")!.textContent = circuit.name;
   attract.classList.remove("hidden");
+  hud.classList.add("hidden");
+  document.body.classList.add("attract-on");
   resultEl.classList.add("hidden");
   pitstopEl.classList.add("hidden");
 }
@@ -119,13 +120,65 @@ function mountCircuit(id: string) {
   world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost);
 }
 
+function formatTimer(frame: number) {
+  const total = Math.max(0, frame) / 60;
+  const minutes = Math.floor(total / 60);
+  const seconds = total - minutes * 60;
+  return `${minutes}:${seconds.toFixed(2).padStart(5, "0")}`;
+}
+
+function drawSpeedo(kmh: number) {
+  const canvas = document.querySelector<HTMLCanvasElement>("#speedo");
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "rgba(12, 28, 24, 0.78)";
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, w * 0.46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.86)";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  const start = Math.PI * 0.75;
+  const end = Math.PI * 2.25;
+  ctx.strokeStyle = "#f4f1ea";
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, w * 0.34, start, end);
+  ctx.stroke();
+  const t = Math.min(1, kmh / 160);
+  ctx.strokeStyle = kmh > 130 ? "#ff5a4a" : "#ffe08a";
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, w * 0.34, start, start + (end - start) * t);
+  ctx.stroke();
+  const angle = start + (end - start) * t;
+  ctx.strokeStyle = "#ff5a4a";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, h / 2);
+  ctx.lineTo(w / 2 + Math.cos(angle) * w * 0.28, h / 2 + Math.sin(angle) * w * 0.28);
+  ctx.stroke();
+  ctx.fillStyle = "#fff";
+  ctx.font = "700 28px Poppins, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(String(kmh), w / 2, h / 2 + 8);
+  ctx.font = "600 11px Poppins, sans-serif";
+  ctx.fillText("KM/H", w / 2, h / 2 + 24);
+}
+
 function hearts() {
   document.querySelector("#hud-hearts")!.textContent = "♥ ".repeat(run.hearts).trim() || "—";
   document.querySelector("#hud-score")!.textContent = String(run.score);
   const pct = Math.min(100, Math.round((run.z / run.length) * 100));
   document.querySelector("#hud-progress")!.textContent = `${pct}%`;
   document.querySelector("#hud-kmh")!.textContent = String(kmhOf(run.speed));
-  document.querySelector("#hud-place")!.textContent = `${run.place}/8`;
+  document.querySelector("#hud-place")!.textContent = `${run.place} / 8`;
+  const timer = document.querySelector("#hud-timer");
+  if (timer) timer.textContent = formatTimer(run.frame);
+  const fill = document.querySelector<HTMLElement>("#boost-fill");
+  if (fill) fill.style.width = `${Math.min(100, Math.round((run.boost / 90) * 100))}%`;
   const heat = document.querySelector("#hud-heat");
   if (heat) heat.textContent = run.patrao > 0 ? "PATRAO MODE" : run.z / run.length >= 0.75 ? "FINAL SPRINT!" : `HEAT x${run.heat || 1}`;
   const horn = document.querySelector("#horn-btn");
@@ -134,9 +187,12 @@ function hearts() {
   const lines = document.querySelector<HTMLElement>("#speedlines")!;
   const sprint = run.z / run.length >= 0.75;
   const kmhNow = kmhOf(run.speed);
-  lines.classList.toggle("on", kmhNow >= 115 && (state.mode === "run" || state.mode === "finish"));
+  lines.classList.toggle("on", (kmhNow >= 115 || run.boost > 0) && (state.mode === "run" || state.mode === "finish"));
   lines.classList.toggle("sprint", kmhNow >= 115 && (sprint || run.patrao > 0));
   const kmh = kmhOf(run.speed);
+  drawSpeedo(kmh);
+  const map = document.querySelector<HTMLCanvasElement>("#minimap");
+  if (map) world?.drawMinimap(map, run.z, run.obstacles);
   document.querySelector("#edge-blur")?.classList.toggle("on", state.cam === "helmet" && kmh >= 115 && (state.mode === "run" || state.mode === "finish"));
   if (performance.now() > calloutUntil) document.querySelector("#callout")?.classList.add("hidden");
 }
@@ -177,6 +233,8 @@ async function startRanked() {
   state.lastBits = 0;
   state.pitChoice = null;
   attract.classList.add("hidden");
+  document.body.classList.remove("attract-on");
+  hud.classList.remove("hidden");
   resultEl.classList.add("hidden");
   hearts();
 }
@@ -328,16 +386,25 @@ function tick(now: number) {
           else if (fx.k === "boost") {
             audio.cue("boost");
             world?.burst("boost");
-          } else if (fx.k === "ramp") audio.cue("ramp");
-          else if (fx.k === "near") {
+          } else if (fx.k === "ramp") {
+            audio.cue("ramp");
+            showCallout("PAACH MINTAN!");
+          } else if (fx.k === "near") {
             audio.cue("near");
             world?.burst("pickup");
             showCallout("NEAR MISS! +50");
-          } else if (fx.k === "bump" || fx.k === "crash") audio.cue("bump");
-          else if (fx.k === "cutmar" || fx.k === "turbo" || fx.k === "honk" || fx.k === "patrao" || fx.k === "smash" || fx.k === "sprint" || fx.k === "clear" || fx.k === "coin") {
+          } else if (fx.k === "bump" || fx.k === "crash") {
+            audio.cue("bump");
+            world?.impact(fx.k);
+            showCallout(run.boost > 0 || run.patrao > 0 ? "PATRAO!" : ((fx as { text?: string }).text || "ARRE!"));
+          } else if (fx.k === "cutmar" || fx.k === "turbo" || fx.k === "honk" || fx.k === "patrao" || fx.k === "smash" || fx.k === "sprint" || fx.k === "clear" || fx.k === "coin") {
             audio.cue(fx.k);
             if (fx.k === "smash") state.smashUntil = now + 220;
-            if (fx.k !== "honk") showCallout((fx as { text?: string }).text || fx.k.toUpperCase());
+            if (fx.k === "smash" || fx.k === "honk" || fx.k === "clear") world?.impact(fx.k);
+            if (fx.k === "cutmar") showCallout("CUT-MAR!");
+            else if (fx.k === "honk") showCallout("PIP-PIP!");
+            else if (fx.k === "patrao") showCallout("PATRAO!");
+            else showCallout((fx as { text?: string }).text || fx.k.toUpperCase());
           }
         }
       }
@@ -641,7 +708,7 @@ canvas.addEventListener("pointermove", (event) => {
 document.querySelector("#cam-btn")?.addEventListener("pointerdown", (event) => {
   event.stopPropagation();
   state.cam = state.cam === "helmet" ? "chase" : "helmet";
-  localStorage.setItem("ggp-cam", state.cam);
+  localStorage.setItem("ggp-cam-v6", state.cam);
   world?.setCamMode(state.cam);
   document.body.classList.toggle("helmet", state.cam === "helmet");
   const camBtn = document.querySelector("#cam-btn");
@@ -654,6 +721,25 @@ document.querySelector("#horn-btn")?.addEventListener("pointerdown", (event) => 
   keys.honk = true;
   pulseClear = 2;
 });
+function bindHold(id: string, key: "left" | "right" | "tuck") {
+  const button = document.querySelector(id);
+  button?.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+    audio.unlock();
+    if (state.mode !== "run") return;
+    keys[key] = true;
+  });
+  const release = () => {
+    keys[key] = false;
+  };
+  button?.addEventListener("pointerup", release);
+  button?.addEventListener("pointerleave", release);
+  button?.addEventListener("pointercancel", release);
+}
+bindHold("#steer-left", "left");
+bindHold("#steer-right", "right");
+bindHold("#boost-btn", "tuck");
 document.querySelector("#play-btn")?.addEventListener("pointerdown", () => audio.unlock());
 const muteBtn = document.querySelector<HTMLButtonElement>("#mute-btn");
 if (muteBtn) {
@@ -693,15 +779,9 @@ async function boot() {
   } catch {
     /* instant play does not wait on the network */
   }
-  try {
-    painted = await loadPaintedTextures();
-    setPaintedFacade(painted.fontainhas);
-    setSurfaceMaps(painted);
-  } catch {
-    painted = null;
-    setSurfaceMaps(null);
-  }
-  await loadRideModels();
+  painted = null;
+  setPaintedFacade(null);
+  setSurfaceMaps(null);
   const requested = circuitById(state.circuitId);
   mountCircuit(requested.playable ? requested.id : "morjim");
   requestAnimationFrame(tick);
