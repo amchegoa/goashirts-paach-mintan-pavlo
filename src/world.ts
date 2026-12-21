@@ -4,7 +4,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { routePoint } from "../shared/circuits.js";
 import { cloneFitted, rideModels } from "./assets";
-import { makeAdGantry, makeBillboard, makeBloom, makeBunting, makeChapel, makeCheckpointGantry, makeCockpit, makeHouse, makeJungleTree, makeKhuris, makeMilestone, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack, paintCockpitDash } from "./models";
+import { foliageClumpGeometry, makeAdGantry, makeBillboard, makeBloom, makeBunting, makeChapel, makeCheckpointGantry, makeCockpit, makeHouse, makeJungleTree, makeKhuris, makeMilestone, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack, paintCockpitDash } from "./models";
 import { fallTexture, grassTexture, sandTexture, signTexture, tileTexture, type PaintedTextures } from "./textures";
 
 type Circuit = {
@@ -555,6 +555,7 @@ export class CircuitWorld {
     const models = rideModels();
     const lengthM = this.circuit.length / 1000;
     const bushes: THREE.Matrix4[] = [];
+    const clumps: THREE.Matrix4[] = [];
     const rocks: THREE.Matrix4[] = [];
     const grass: THREE.Matrix4[] = [];
     const place = (metre: number, side: number, dist: number, scale: number, yaw: number) => {
@@ -568,14 +569,15 @@ export class CircuitWorld {
       for (const side of [-1, 1]) {
         if (this.circuit.sea && side < 0 && metre % 8 < 4) continue;
         const yaw = metre * 0.37 + side;
-        bushes.push(place(metre, side, 5.05 + (metre % 3) * 0.16, 1.25 + (metre % 4) * 0.12, yaw));
+        clumps.push(place(metre, side, 5.4 + (metre % 3) * 0.18, 0.85 + (metre % 4) * 0.06, yaw));
+        clumps.push(place(metre + 1.1, side, 5.95 + (metre % 2) * 0.14, 0.62 + (metre % 3) * 0.04, yaw + 0.9));
+        if (models.bushes[2] && Math.floor(metre) % 10 < 2) bushes.push(place(metre + 1.6, side, 5.7, 0.28, yaw + 1.2));
         if (Math.floor(metre) % 8 < 4) rocks.push(place(metre + 1.4, side, 4.85, 0.7 + (metre % 3) * 0.12, yaw + 0.6));
         grass.push(place(metre + 0.8, side, 4.55, 1.1, yaw + 1.1));
       }
     }
-    if (models.bushes[0]) this.instanceProp(models.bushes[0], 1.55, bushes.filter((_, i) => i % 2 === 0));
-    if (models.bushes[1] || models.bushes[0]) this.instanceProp(models.bushes[1] || models.bushes[0], 1.35, bushes.filter((_, i) => i % 2 === 1));
-    if (models.bushes[2]) this.instanceProp(models.bushes[2], 1.2, bushes.filter((_, i) => i % 3 === 0));
+    this.instanceFoliage(clumps);
+    if (models.bushes[2] && bushes.length) this.instanceProp(models.bushes[2], 0.55, bushes);
     if (models.rocks[0]) this.instanceProp(models.rocks[0], 0.42, rocks.filter((_, i) => i % 2 === 0));
     if (models.rocks[1] || models.rocks[0]) this.instanceProp(models.rocks[1] || models.rocks[0], 0.36, rocks.filter((_, i) => i % 2 === 1));
     if (models.grass) this.instanceProp(models.grass, 0.38, grass);
@@ -588,6 +590,25 @@ export class CircuitWorld {
       const slots = this.palmSlots.filter((slot) => slot.variant % palms.length === variant);
       if (slots.length) this.instanceProp(palms[variant], 6.4, slots.map((slot) => slot.matrix), true);
     }
+  }
+
+  private instanceFoliage(matrices: THREE.Matrix4[]) {
+    if (!matrices.length) return;
+    const maps = this.painted?.foliage;
+    const material = new THREE.MeshStandardMaterial({
+      map: maps || null,
+      color: maps ? 0xe7f6d8 : 0x3d8a45,
+      roughness: 0.92,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const inst = new THREE.InstancedMesh(foliageClumpGeometry(), material, matrices.length);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    inst.frustumCulled = false;
+    matrices.forEach((matrix, index) => inst.setMatrixAt(index, matrix));
+    inst.instanceMatrix.needsUpdate = true;
+    this.scene.add(inst);
   }
 
   private instanceProp(source: THREE.Object3D, height: number, matrices: THREE.Matrix4[], track = false) {
@@ -1408,7 +1429,10 @@ export class CircuitWorld {
       if (item.life <= 0) item.mesh.visible = false;
     }
     const scarf = this.scooter.userData.scarf as THREE.Object3D | undefined;
-    if (scarf) scarf.rotation.x = Math.sin(performance.now() * 0.012) * 0.35 - Math.min(0.5, speed * 0.0006);
+    if (scarf) {
+      scarf.rotation.x = -1.05 + Math.sin(performance.now() * 0.012) * 0.08;
+      scarf.rotation.z = 0.16;
+    }
     this.scooter.rotation.y = Math.atan2(point.tx, point.tz);
     const rider = this.scooter.userData.rider as THREE.Group;
     const lean = THREE.MathUtils.clamp((laneMilli - this.lastLane) * 0.012, -0.32, 0.32);
@@ -1498,7 +1522,7 @@ export class CircuitWorld {
     }
     const flames = this.scooter.userData.flame as THREE.Object3D[] | undefined;
     if (flames) {
-      const lit = boost > 0 || speed > 540 || !!ride.patrao;
+      const lit = boost > 0;
       for (const flame of flames) {
         flame.visible = lit;
         flame.scale.setScalar(boost > 0 ? 1.35 : 1);

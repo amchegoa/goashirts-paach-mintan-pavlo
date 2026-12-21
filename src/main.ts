@@ -125,9 +125,9 @@ function hearts() {
   document.querySelector("#patrao-tint")?.classList.toggle("hidden", !(run.patrao > 0));
   const lines = document.querySelector<HTMLElement>("#speedlines")!;
   const sprint = run.z / run.length >= 0.75;
-  const rush = run.boost > 0 || run.speed > 540 || sprint || run.patrao > 0;
-  lines.classList.toggle("on", rush && (state.mode === "run" || state.mode === "finish"));
-  lines.classList.toggle("sprint", sprint || run.patrao > 0);
+  const kmhNow = kmhOf(run.speed);
+  lines.classList.toggle("on", kmhNow >= 115 && (state.mode === "run" || state.mode === "finish"));
+  lines.classList.toggle("sprint", kmhNow >= 115 && (sprint || run.patrao > 0));
   const kmh = kmhOf(run.speed);
   document.querySelector("#edge-blur")?.classList.toggle("on", state.cam === "helmet" && kmh >= 115 && (state.mode === "run" || state.mode === "finish"));
   if (performance.now() > calloutUntil) document.querySelector("#callout")?.classList.add("hidden");

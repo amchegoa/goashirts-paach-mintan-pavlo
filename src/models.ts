@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { cloneFitted, rideModels } from "./assets";
 import { facadeTexture, frondTexture, plateTexture, rentPlateTexture, roofTexture, surfaceMaps, teeTexture, textTexture } from "./textures";
 
@@ -223,43 +224,46 @@ export function makeScooter(plate: string, tee: string, helmet: string) {
   strap.rotation.x = 0.4;
   strap.position.set(0, 1.46, -0.08);
   const scarf = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.14, 0.62),
+    new THREE.PlaneGeometry(0.055, 0.26),
     new THREE.MeshStandardMaterial({ color: 0xd0121a, side: THREE.DoubleSide, roughness: 0.65 }),
   );
-  scarf.position.set(0.06, 1.24, -0.36);
+  scarf.position.set(0.13, 1.22, -0.2);
+  scarf.rotation.x = -1.05;
+  scarf.rotation.z = 0.16;
   const scarfTip = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.12, 0.18),
+    new THREE.PlaneGeometry(0.045, 0.08),
     new THREE.MeshStandardMaterial({ color: 0xf0c419, side: THREE.DoubleSide, roughness: 0.65 }),
   );
-  scarfTip.position.set(0.06, 0.92, -0.42);
-  rider.add(torso, shoulderL, shoulderR, print, hip, thighL, thighR, shinL, shinR, shoeL, shoeR, armL, armR, handL, handR, neck, lid, visor, band, strap, scarf, scarfTip);
+  scarfTip.position.set(0, -0.15, 0);
+  scarf.add(scarfTip);
+  rider.add(torso, shoulderL, shoulderR, print, hip, thighL, thighR, shinL, shinR, shoeL, shoeR, armL, armR, handL, handR, neck, lid, visor, band, strap, scarf);
   group.userData.scarf = scarf;
   group.userData.rider = rider;
 
-  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 0.34, 8), chrome);
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.28, 8), chrome);
   pipe.rotation.x = Math.PI / 2;
-  pipe.position.set(0.18, 0.3, -0.7);
-  const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.16, 8), chrome);
+  pipe.position.set(0.2, 0.34, -0.58);
+  const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.16, 8), chrome);
   muffler.rotation.x = Math.PI / 2;
-  muffler.position.set(0.18, 0.3, -0.9);
+  muffler.position.set(0.2, 0.34, -0.72);
   const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.055, 0.48, 7),
-    new THREE.MeshBasicMaterial({ color: 0xff7a18, transparent: true, opacity: 0.95 }),
+    new THREE.ConeGeometry(0.028, 0.16, 7),
+    new THREE.MeshBasicMaterial({ color: 0xff7a18, transparent: true, opacity: 0.85 }),
   );
   flame.rotation.x = -Math.PI / 2;
-  flame.position.set(0.18, 0.3, -1.12);
+  flame.position.set(0.2, 0.34, -0.84);
   const flameCore = new THREE.Mesh(
-    new THREE.ConeGeometry(0.028, 0.3, 7),
-    new THREE.MeshBasicMaterial({ color: 0x7af0ff, transparent: true, opacity: 0.95 }),
+    new THREE.ConeGeometry(0.014, 0.09, 7),
+    new THREE.MeshBasicMaterial({ color: 0x7af0ff, transparent: true, opacity: 0.85 }),
   );
   flameCore.rotation.x = -Math.PI / 2;
-  flameCore.position.set(0.18, 0.3, -1.02);
+  flameCore.position.set(0.2, 0.34, -0.8);
   const flameTail = new THREE.Mesh(
-    new THREE.SphereGeometry(0.045, 6, 5),
-    new THREE.MeshBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.7 }),
+    new THREE.SphereGeometry(0.018, 6, 5),
+    new THREE.MeshBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.55 }),
   );
-  flameTail.scale.set(0.7, 0.7, 2.4);
-  flameTail.position.set(0.18, 0.3, -1.34);
+  flameTail.scale.set(0.7, 0.7, 1.3);
+  flameTail.position.set(0.2, 0.34, -0.9);
   flame.visible = false;
   flameCore.visible = false;
   flameTail.visible = false;
@@ -472,11 +476,14 @@ export function makeObstacle(kind: string, plate: string, circuitId = "morjim") 
           }
         });
       }
+      fitted.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(fitted);
       const plate = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.42, 0.14),
+        new THREE.PlaneGeometry(0.38, 0.12),
         new THREE.MeshBasicMaterial({ map: plateTexture(kind === "taxi" ? "GA 03 T" : "GA 03") }),
       );
-      plate.position.set(0, 0.42, -1.35);
+      const plateY = bounds.min.y + (bounds.max.y - bounds.min.y) * 0.33;
+      plate.position.set((bounds.min.x + bounds.max.x) * 0.5, plateY, bounds.min.z + 0.045);
       plate.rotation.y = Math.PI;
       group.add(fitted, plate, shadow(1.15));
     } else {
@@ -763,6 +770,26 @@ export function makePalm(variant = 0) {
   group.add(crown, shadow(0.7));
   group.userData.crown = crown;
   return group;
+}
+
+export function foliageClumpGeometry() {
+  const parts: THREE.BufferGeometry[] = [];
+  const cards: [number, number, number, number, number][] = [
+    [0, 0.28, 0, 0.72, 0.5],
+    [0.12, 0.24, 0.08, 0.58, 0.42],
+    [-0.1, 0.22, -0.06, 0.54, 0.4],
+    [0.04, 0.36, -0.04, 0.46, 0.34],
+    [-0.06, 0.18, 0.1, 0.4, 0.3],
+  ];
+  cards.forEach(([x, y, z, w, h], index) => {
+    const card = new THREE.PlaneGeometry(w, h);
+    card.rotateY((index * Math.PI) / cards.length);
+    card.translate(x, y, z);
+    parts.push(card);
+  });
+  const merged = mergeGeometries(parts, false) ?? parts[0];
+  merged.computeVertexNormals();
+  return merged;
 }
 
 export function makeJungleTree() {
@@ -1394,7 +1421,7 @@ export function makeCockpit(color = 0xd0121a) {
       map: glassTexture(),
       color: 0xfff6e4,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.12,
       roughness: 0.04,
       metalness: 0.02,
       clearcoat: 1,
@@ -1406,12 +1433,12 @@ export function makeCockpit(color = 0xd0121a) {
   screen.rotation.x = Math.PI / 2;
   screen.position.set(0, 0.38, -0.02);
   const glare = new THREE.Mesh(
-    new THREE.TorusGeometry(0.5, 0.008, 6, 24, Math.PI * 0.72),
-    new THREE.MeshBasicMaterial({ color: 0xfff4d2, transparent: true, opacity: 0.55, depthWrite: false }),
+    new THREE.TorusGeometry(0.5, 0.0032, 6, 28, Math.PI * 0.72),
+    new THREE.MeshBasicMaterial({ color: 0xfff4d2, transparent: true, opacity: 0.05, depthWrite: false }),
   );
   glare.rotation.x = Math.PI / 2;
   glare.rotation.z = Math.PI * 0.14;
-  glare.position.set(0, 0.42, 0.02);
+  glare.position.set(0, 0.5, 0.02);
 
   const dashCanvas = document.createElement("canvas");
   dashCanvas.width = 512;

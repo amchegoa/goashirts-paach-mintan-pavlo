@@ -65,7 +65,9 @@ export function cloneFitted(source: THREE.Object3D | null, height: number) {
   clone.updateMatrixWorld(true);
   let box = new THREE.Box3().setFromObject(clone);
   let size = box.getSize(new THREE.Vector3());
-  if (size.z > size.y * 1.6) {
+  // Kenney cars are already Y-up and longer than they are tall. Only tip a model
+  // upright when its height still lies on Z and Y is the thin axis.
+  if (size.y < size.z * 0.42 && size.z > size.x) {
     clone.rotation.x = -Math.PI / 2;
     clone.updateMatrixWorld(true);
     box = new THREE.Box3().setFromObject(clone);
@@ -74,6 +76,7 @@ export function cloneFitted(source: THREE.Object3D | null, height: number) {
   const scale = height / Math.max(size.y, 0.001);
   clone.scale.setScalar(scale);
   clone.position.y -= box.min.y * scale;
+  clone.updateMatrixWorld(true);
   clone.traverse((node) => {
     if (node instanceof THREE.Mesh) {
       node.castShadow = true;
