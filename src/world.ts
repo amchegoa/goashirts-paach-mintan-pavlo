@@ -3,7 +3,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { routePoint } from "../shared/circuits.js";
-import { makeAdGantry, makeBillboard, makeBloom, makeBunting, makeChapel, makeCheckpointGantry, makeHouse, makeJungleTree, makeKhuris, makeMilestone, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack } from "./models";
+import { makeAdGantry, makeBillboard, makeBloom, makeBunting, makeChapel, makeCheckpointGantry, makeCockpit, makeHouse, makeJungleTree, makeKhuris, makeMilestone, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack, paintCockpitDash } from "./models";
 import { fallTexture, grassTexture, sandTexture, signTexture, tileTexture, type PaintedTextures } from "./textures";
 
 type Circuit = {
@@ -259,8 +259,10 @@ const HOUSE_COLORS: Record<string, number[]> = {
 export class CircuitWorld {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(56, 1, 0.1, 720);
+  camera = new THREE.PerspectiveCamera(56, 1, 0.05, 720);
   scooter: THREE.Group;
+  cockpit: THREE.Group;
+  camMode: "helmet" | "chase" = "helmet";
   circuit: Circuit;
   private obstacles = new Map<number, THREE.Group>();
   private palms: THREE.Group[] = [];
@@ -289,6 +291,10 @@ export class CircuitWorld {
   private draftRing: THREE.Mesh | null = null;
   private confetti: THREE.Points | null = null;
   celebrate = 0;
+  private headLean = 0;
+  private keyAngle = 0;
+  private keyVel = 0;
+  private lastHop = 0;
 
   constructor(canvas: HTMLCanvasElement, circuit: Circuit, tee: string, helmet: string, painted: PaintedTextures | null = null) {
     this.canvas = canvas;
@@ -302,6 +308,12 @@ export class CircuitWorld {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.scooter = makeScooter(circuit.rto.replace("-", " "), tee, helmet);
+    this.cockpit = makeCockpit(0xd0121a);
+    this.scene.add(this.camera);
+    this.camera.add(this.cockpit);
+    this.cockpit.scale.setScalar(0.58);
+    this.cockpit.position.set(0, -0.38, -0.8);
+    this.cockpit.rotation.x = 0.1;
     this.build();
     this.setupBloom();
     this.resize();
@@ -445,8 +457,10 @@ export class CircuitWorld {
         palm.scale.setScalar(1.45);
         const palmSide = circuit.sea ? (houseIndex % 3 === 0 ? 1 : -1) : side;
         palm.position.copy(offset(point, palmSide * (circuit.sea ? 6.6 : 6.1)));
+        const coast = (circuit.id === "morjim" || circuit.id === "panjim") && metre > lengthM * 0.56;
+        if (coast && palmSide < 0) palm.position.copy(offset(point, palmSide * 8.4));
         palm.traverse((node) => {
-          if (node instanceof THREE.Mesh) node.castShadow = true;
+          if (node instanceof THREE.Mesh) node.castShadow = !coast;
         });
         this.scene.add(palm);
         this.palms.push(palm);
@@ -565,6 +579,7 @@ export class CircuitWorld {
     });
 
     if (circuit.id === "morjim") this.beachShacks();
+    if (circuit.id === "morjim" || circuit.id === "panjim") this.roadPacing();
     if (circuit.id === "mapusa") this.mapusaMarket();
     if (circuit.id === "panjim") this.panjimLandmarks();
     if (circuit.id === "valpoi") this.valpoiFalls();
@@ -591,6 +606,64 @@ export class CircuitWorld {
     finish.rotation.y = Math.atan2(finishPoint.tx, finishPoint.tz) + Math.PI;
     this.scene.add(finish);
     this.finishGantry = finish;
+  }
+
+  private roadPacing() {
+    const circuit = this.circuit;
+    const lengthM = circuit.length / 1000;
+    const laterite = new THREE.MeshStandardMaterial({
+      map: this.painted?.laterite,
+      color: this.painted?.laterite ? 0xffffff : 0xb85a3a,
+      roughness: 0.92,
+    });
+    const villageEnd = lengthM * 0.26;
+    for (let metre = 18; metre < villageEnd; metre += 12) {
+      const point = sampleMeters(circuit, metre);
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.7, 10.5), laterite);
+      const side = circuit.sea ? 1 : metre % 24 < 12 ? 1 : -1;
+      wall.position.copy(offset(point, side * 5.6, 0.85));
+      wall.rotation.y = Math.atan2(point.tx, point.tz);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      this.scene.add(wall);
+      this.scenery.push({ node: wall, z: metre });
+    }
+    for (const metre of [46, 118, 196]) {
+      if (metre > villageEnd) continue;
+      const point = sampleMeters(circuit, metre);
+      const chapel = makeChapel();
+      const at = offset(point, circuit.sea ? 7.4 : -7.4);
+      chapel.position.copy(at);
+      chapel.rotation.y = Math.atan2(point.tx, point.tz) + Math.PI;
+      this.scene.add(chapel);
+      this.scenery.push({ node: chapel, z: metre });
+    }
+    const tunnelStart = lengthM * 0.3;
+    const tunnelEnd = lengthM * 0.56;
+    let tunnelIndex = 0;
+    for (let metre = tunnelStart; metre < tunnelEnd; metre += 12) {
+      const point = sampleMeters(circuit, metre);
+      for (const side of [-1, 1]) {
+        if (circuit.sea && side < 0 && metre % 24 < 12) continue;
+        const palm = makePalm();
+        palm.scale.setScalar(1.95);
+        palm.position.copy(offset(point, side * 4.15));
+        palm.rotation.z = side * -0.22;
+        palm.traverse((node) => {
+          if (node instanceof THREE.Mesh) node.castShadow = tunnelIndex % 2 === 0;
+        });
+        this.scene.add(palm);
+        this.palms.push(palm);
+        this.scenery.push({ node: palm, z: metre });
+        tunnelIndex += 1;
+      }
+    }
+  }
+
+  setCamMode(mode: "helmet" | "chase") {
+    this.camMode = mode;
+    this.cockpit.visible = mode === "helmet";
+    if (this.petals) this.petals.visible = mode !== "helmet";
   }
 
   private beachShacks() {
@@ -1074,7 +1147,7 @@ export class CircuitWorld {
     }
   }
 
-  sync(zMm: number, laneMilli: number, jumpY: number, obstacles: Obstacle[], speed = 0, boost = 0, ride: { tuck?: boolean; patrao?: boolean; drafting?: boolean; invuln?: number } = {}) {
+  sync(zMm: number, laneMilli: number, jumpY: number, obstacles: Obstacle[], speed = 0, boost = 0, ride: { tuck?: boolean; patrao?: boolean; drafting?: boolean; invuln?: number; heat?: number; turbo?: boolean; sprint?: boolean; kmh?: number; smash?: boolean } = {}) {
     const point = sampleMeters(this.circuit, zMm / 1000);
     const lane = (laneMilli / 1000) * LANE_M;
     const hop = jumpY / JUMP_SCALE;
@@ -1093,7 +1166,9 @@ export class CircuitWorld {
       this.draftRing.position.x += point.tx * 2.4;
       this.draftRing.position.z += point.tz * 2.4;
     }
-    this.scooter.visible = !(ride.invuln && ride.invuln % 6 < 3);
+    this.scooter.visible = this.camMode !== "helmet" && !(ride.invuln && ride.invuln % 6 < 3);
+    this.cockpit.visible = this.camMode === "helmet";
+    if (this.petals) this.petals.visible = this.camMode !== "helmet";
     this.sun.position.copy(offset(point, -14, 26));
     this.sun.target.position.copy(offset(point, 0, 0));
     this.sun.target.updateMatrixWorld();
@@ -1130,22 +1205,74 @@ export class CircuitWorld {
     this.lastLane = laneMilli;
 
     const portrait = this.camera.aspect < 0.8;
-    const camBack = offset(point, lane * 0.18, (portrait ? 2.35 : 2.5) + hop * 0.04);
-    camBack.x -= point.tx * (portrait ? 5.9 : 5.5);
-    camBack.z -= point.tz * (portrait ? 5.9 : 5.5);
-    if (this.camera.position.lengthSq() < 0.01) this.camera.position.copy(camBack);
-    else this.camera.position.lerp(camBack, 0.32);
-    const look = offset(point, lane * 0.1, 1.12 + hop * 0.02);
-    look.x += point.tx * 11;
-    look.z += point.tz * 11;
-    this.camera.lookAt(look);
     const ahead = sampleMeters(this.circuit, zMm / 1000 + 16);
     const turn = Math.atan2(ahead.tx, ahead.tz) - Math.atan2(point.tx, point.tz);
     const wrapped = Math.atan2(Math.sin(turn), Math.cos(turn));
-    this.camera.rotateZ(THREE.MathUtils.clamp(-wrapped * 0.45, -0.08, 0.08));
-    const portraitFov = portrait ? 60 : 54;
-    const rush = Math.min(1, Math.max(0, (speed - 430) / 200)) + (boost > 0 ? 0.35 : 0);
-    this.camera.fov = portraitFov + rush * 8;
+    const kmh = ride.kmh ?? Math.round(speed * 0.216);
+    if (this.camMode === "helmet") {
+      const eye = offset(point, lane, 1.42 + hop * 0.85 + this.landBounce * 0.4);
+      eye.x += point.tx * 0.22;
+      eye.z += point.tz * 0.22;
+      this.camera.position.copy(eye);
+      const look = offset(point, lane * 0.15, 1.18 + hop * 0.2);
+      look.x += point.tx * 16;
+      look.z += point.tz * 16;
+      this.camera.lookAt(look);
+      const targetLean = THREE.MathUtils.clamp(-bank * 0.85 - wrapped * 0.55, -0.16, 0.16);
+      this.headLean = THREE.MathUtils.lerp(this.headLean, targetLean, 0.08);
+      this.camera.rotateZ(this.headLean);
+      const rush = THREE.MathUtils.clamp((kmh - 88) / 67, 0, 1);
+      const burst = ride.patrao || ride.drafting || boost > 40 ? 0.35 : 0;
+      this.camera.fov = Math.min(88, 74 + rush * 12 + burst * 4);
+      const buzz = kmh < 90 ? 0.004 : 0.004 + ((kmh - 90) / 70) * 0.018;
+      const t = performance.now();
+      this.camera.position.x += Math.sin(t * 0.047) * buzz;
+      this.camera.position.y += Math.cos(t * 0.061) * buzz * 0.7;
+      if (this.wasAir === false && hop < this.lastHop - 0.04) this.shake = 0.05;
+      if (ride.smash) this.shake = 0.09;
+      this.lastHop = hop;
+      const bars = this.cockpit.userData.bars as THREE.Group;
+      bars.rotation.z = THREE.MathUtils.lerp(bars.rotation.z, -bank * 1.6, 0.28);
+      bars.rotation.y = THREE.MathUtils.lerp(bars.rotation.y, -lean * 0.8, 0.28);
+      const handL = this.cockpit.userData.handL as THREE.Group;
+      const handR = this.cockpit.userData.handR as THREE.Group;
+      const tuck = ride.tuck ? 0.07 : 0;
+      const twist = boost > 20 || ride.sprint || ride.patrao ? 0.42 : 0.06;
+      handL.position.set(-0.44, 0.16 - tuck, 0.03 + tuck * 0.4);
+      handR.position.set(0.44, 0.16 - tuck, 0.03 + tuck * 0.4);
+      handR.rotation.x = twist;
+      const gripR = this.cockpit.userData.gripR as THREE.Object3D;
+      gripR.rotation.x = twist;
+      const key = this.cockpit.userData.key as THREE.Group;
+      this.keyVel += (-this.keyAngle * 14 - this.keyVel * 3.2 + bank * 8 + (boost > 40 ? 2.4 : 0)) * 0.016;
+      if (hop > 0.08) this.keyVel += 0.04;
+      this.keyAngle = THREE.MathUtils.clamp(this.keyAngle + this.keyVel, -0.7, 0.7);
+      key.rotation.z = this.keyAngle;
+      key.rotation.x = Math.sin(t * 0.01) * 0.08 + (boost > 40 ? 0.25 : 0);
+      paintCockpitDash(this.cockpit, {
+        kmh,
+        heat: ride.heat ?? 1,
+        patrao: !!ride.patrao,
+        sprint: !!ride.sprint,
+        cutmar: !!ride.drafting || boost > 40,
+        turbo: !!ride.turbo,
+      }, t);
+      this.cockpit.position.y = -0.38 - (ride.tuck ? 0.025 : 0) + Math.sin(t * 0.05) * buzz;
+    } else {
+      const camBack = offset(point, lane * 0.18, (portrait ? 2.35 : 2.5) + hop * 0.04);
+      camBack.x -= point.tx * (portrait ? 5.9 : 5.5);
+      camBack.z -= point.tz * (portrait ? 5.9 : 5.5);
+      if (this.camera.position.lengthSq() < 0.01) this.camera.position.copy(camBack);
+      else this.camera.position.lerp(camBack, 0.32);
+      const look = offset(point, lane * 0.1, 1.12 + hop * 0.02);
+      look.x += point.tx * 11;
+      look.z += point.tz * 11;
+      this.camera.lookAt(look);
+      this.camera.rotateZ(THREE.MathUtils.clamp(-wrapped * 0.45, -0.08, 0.08));
+      const portraitFov = portrait ? 60 : 54;
+      const rush = Math.min(1, Math.max(0, (speed - 430) / 200)) + (boost > 0 ? 0.35 : 0);
+      this.camera.fov = portraitFov + rush * 8;
+    }
     this.camera.updateProjectionMatrix();
     if (boost > 70) this.shake = 0.08;
     if (this.shake > 0.002) {
@@ -1194,6 +1321,15 @@ export class CircuitWorld {
       const op = sampleMeters(this.circuit, item.z / 1000);
       mesh.position.copy(offset(op, item.lane * LANE_M, item.kind === "pothole" ? 0.02 : 0.04));
       mesh.rotation.y = Math.atan2(op.tx, op.tz);
+      if (item.kind === "rival") {
+        const prev = (mesh.userData.lastLane as number | undefined) ?? item.lane;
+        const shift = THREE.MathUtils.clamp((item.lane - prev) * 0.55, -0.38, 0.38);
+        const curve = THREE.MathUtils.clamp(-wrapped * 1.4, -0.22, 0.22);
+        mesh.rotation.z = THREE.MathUtils.lerp(mesh.rotation.z, shift + curve, 0.18);
+        const rivalRider = mesh.userData.rider as THREE.Object3D | undefined;
+        if (rivalRider) rivalRider.rotation.z = THREE.MathUtils.lerp(rivalRider.rotation.z, (shift + curve) * 0.85, 0.2);
+        mesh.userData.lastLane = item.lane;
+      }
       const tail = item.z + ((item.depth ?? 2200) >> 1);
       mesh.visible = tail > zMm - 400 && item.z > zMm - 2200;
       const wheels = mesh.userData.spin as THREE.Object3D[] | undefined;
@@ -1219,7 +1355,7 @@ export class CircuitWorld {
     const height = window.innerHeight;
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / Math.max(1, height);
-    this.camera.fov = this.camera.aspect < 0.8 ? 60 : 54;
+    this.camera.fov = this.camMode === "helmet" ? 74 : this.camera.aspect < 0.8 ? 60 : 54;
     this.camera.updateProjectionMatrix();
     this.composer?.setSize(width, height);
     this.bloom?.setSize(width, height);
@@ -1284,7 +1420,12 @@ export class CircuitWorld {
         attr.setXYZ(i, (Math.random() - 0.5) * 6, 1 + Math.random() * 3, (Math.random() - 0.5) * 4);
       }
       attr.needsUpdate = true;
-      this.confetti.position.copy(this.scooter.position);
+      if (this.camMode === "helmet") {
+        this.confetti.position.copy(this.camera.position);
+        const forward = new THREE.Vector3();
+        this.camera.getWorldDirection(forward);
+        this.confetti.position.addScaledVector(forward, 3.2);
+      } else this.confetti.position.copy(this.scooter.position);
       this.celebrate -= 0.016;
     } else if (this.confetti) this.confetti.visible = false;
     if (this.composer) this.composer.render();
