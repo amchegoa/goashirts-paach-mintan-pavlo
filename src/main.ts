@@ -37,6 +37,8 @@ const state = {
   mode: "attract" as "attract" | "run" | "pitstop" | "result" | "panel" | "finish",
   tee: localStorage.getItem("ggp-tee") || "patrao",
   helmet: localStorage.getItem("ggp-helmet") || "black",
+  cam: (localStorage.getItem("ggp-cam") === "chase" ? "chase" : "helmet") as "helmet" | "chase",
+  smashUntil: 0,
   invite: localStorage.getItem("ggp-invite") === "1",
   cleared: JSON.parse(localStorage.getItem("ggp-cleared") || "[]") as string[],
   token: "",
@@ -102,6 +104,10 @@ function mountCircuit(id: string) {
   state.circuitId = id;
   world?.dispose();
   world = new CircuitWorld(canvas, circuitById(id), teeName(state.tee), state.helmet, painted);
+  world.setCamMode(state.cam);
+  document.body.classList.toggle("helmet", state.cam === "helmet");
+  const camBtn = document.querySelector("#cam-btn");
+  if (camBtn) camBtn.textContent = state.cam === "helmet" ? "HELMET" : "CHASE";
   run = createRun(id, state.seed || 1);
   pilot = createAutopilot();
   state.mode = "attract";
@@ -129,6 +135,8 @@ function hearts() {
   const rush = run.boost > 0 || run.speed > 540 || sprint || run.patrao > 0;
   lines.classList.toggle("on", rush && (state.mode === "run" || state.mode === "finish"));
   lines.classList.toggle("sprint", sprint || run.patrao > 0);
+  const kmh = kmhOf(run.speed);
+  document.querySelector("#edge-blur")?.classList.toggle("on", state.cam === "helmet" && kmh >= 115 && (state.mode === "run" || state.mode === "finish"));
   if (performance.now() > calloutUntil) document.querySelector("#callout")?.classList.add("hidden");
 }
 
@@ -327,6 +335,7 @@ function tick(now: number) {
           } else if (fx.k === "bump" || fx.k === "crash") audio.cue("bump");
           else if (fx.k === "cutmar" || fx.k === "turbo" || fx.k === "honk" || fx.k === "patrao" || fx.k === "smash" || fx.k === "sprint" || fx.k === "clear" || fx.k === "coin") {
             audio.cue(fx.k);
+            if (fx.k === "smash") state.smashUntil = now + 220;
             if (fx.k !== "honk") showCallout((fx as { text?: string }).text || fx.k.toUpperCase());
           }
         }
@@ -336,7 +345,7 @@ function tick(now: number) {
       acc -= 1 / 60;
       if (run.state !== "run") break;
     }
-    world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost, { tuck: run.tucking, patrao: run.patrao > 0, drafting: run.drafting, invuln: run.invuln });
+    world.sync(run.z, run.laneMilli, run.jumpY, run.obstacles, run.speed, run.boost, { tuck: run.tucking, patrao: run.patrao > 0, drafting: run.drafting, invuln: run.invuln, heat: run.heat, turbo: run.turbo > 0, sprint: run.z / run.length >= 0.75, kmh: kmhOf(run.speed), smash: now < state.smashUntil });
     world.render(now);
     audio.tick(Number(document.querySelector("#hud-kmh")?.textContent || 0), state.mode === "run" && run.state === "run", dt);
     if (state.mode === "run") hearts();
@@ -347,7 +356,7 @@ function tick(now: number) {
     }
   } else if (world && state.mode === "finish") {
     const coast = Math.min(1, Math.max(0, 1 - (finishUntil - now) / 2000));
-    world.sync(Math.min(run.length + 18000, run.z + coast * 16000), run.laneMilli, 0, run.obstacles, Math.max(80, run.speed * (1 - coast)), 0, { patrao: false, drafting: false, invuln: 0 });
+    world.sync(Math.min(run.length + 18000, run.z + coast * 16000), run.laneMilli, 0, run.obstacles, Math.max(80, run.speed * (1 - coast)), 0, { patrao: false, drafting: false, invuln: 0, heat: run.heat, sprint: true, kmh: kmhOf(run.speed) });
     world.render(now);
     hearts();
     if (now >= finishUntil) void finishRun();
@@ -627,6 +636,15 @@ canvas.addEventListener("pointerdown", (event) => {
 canvas.addEventListener("pointermove", (event) => {
   if (!swipe) return;
   if (Math.hypot(event.clientX - swipe.x, event.clientY - swipe.y) > 18) swipe.moved = true;
+});
+document.querySelector("#cam-btn")?.addEventListener("pointerdown", (event) => {
+  event.stopPropagation();
+  state.cam = state.cam === "helmet" ? "chase" : "helmet";
+  localStorage.setItem("ggp-cam", state.cam);
+  world?.setCamMode(state.cam);
+  document.body.classList.toggle("helmet", state.cam === "helmet");
+  const camBtn = document.querySelector("#cam-btn");
+  if (camBtn) camBtn.textContent = state.cam === "helmet" ? "HELMET" : "CHASE";
 });
 document.querySelector("#horn-btn")?.addEventListener("pointerdown", (event) => {
   event.stopPropagation();

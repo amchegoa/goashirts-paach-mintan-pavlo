@@ -402,6 +402,7 @@ export function makeObstacle(kind: string, plate: string, circuitId = "morjim") 
     const rival = makeRival(plate);
     group.add(rival, shadow(0.7));
     group.userData.spin = rival.userData.spin;
+    group.userData.rider = rival.userData.rider;
   } else if (kind === "boost") {
     for (let i = 0; i < 3; i++) {
       const chevron = new THREE.Mesh(
@@ -489,7 +490,7 @@ export function makeObstacle(kind: string, plate: string, circuitId = "morjim") 
       new THREE.PlaneGeometry(1.35, 0.32),
       new THREE.MeshBasicMaterial({ map: textTexture([copy.barrier], "#111111", "#ffe08a", 512, 128), side: THREE.DoubleSide }),
     );
-    board.position.set(0, 1.18, -0.02);
+    board.position.set(0, 1.18, 0.02);
     board.rotation.y = Math.PI;
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb000 }));
     beacon.position.set(0, 1.42, 0);
@@ -1041,10 +1042,270 @@ function makeRival(seed: string) {
   const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.62, 6), mat(0xd8dee4, { metalness: 0.6 }));
   bars.rotation.z = Math.PI / 2;
   bars.position.set(0, 1.02, 0.34);
-  group.add(body, shield, rider, lid, bars);
+  const plate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.42, 0.16),
+    new THREE.MeshBasicMaterial({ map: textTexture(["03 PATRAO"], "#111111", "#ffe08a", 512, 160) }),
+  );
+  plate.position.set(0, 0.62, -0.58);
+  plate.rotation.y = Math.PI;
+  group.add(body, shield, rider, lid, bars, plate);
   group.scale.setScalar(1.18);
   group.userData.spin = spin;
+  group.userData.rider = rider;
   return group;
+}
+
+function gloss(color: number, extras: THREE.MeshPhysicalMaterialParameters = {}) {
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    metalness: 0.35,
+    roughness: 0.28,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.18,
+    ...extras,
+  });
+}
+
+function mirrorTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  const sky = ctx.createLinearGradient(0, 0, 0, 64);
+  sky.addColorStop(0, "#9ec8e8");
+  sky.addColorStop(0.45, "#f0c48a");
+  sky.addColorStop(1, "#3a2a22");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 128, 64);
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  ctx.fillRect(8, 8, 46, 10);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function glassTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, 256, 128);
+  ctx.fillStyle = "rgba(255, 236, 196, 0.16)";
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = "rgba(255,255,255,0.45)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(18, 96);
+  ctx.quadraticCurveTo(128, 18, 238, 88);
+  ctx.stroke();
+  for (let i = 0; i < 28; i++) {
+    ctx.fillStyle = `rgba(90, 62, 36, ${0.08 + (i % 5) * 0.03})`;
+    ctx.fillRect((i * 47) % 250, (i * 29) % 120, 2, 2);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+export function makeCockpit(color = 0xd0121a) {
+  const group = new THREE.Group();
+  const paint = gloss(color);
+  const chrome = new THREE.MeshPhysicalMaterial({ color: 0xe7eef2, metalness: 1, roughness: 0.14, clearcoat: 0.55 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.88 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xc68642, roughness: 0.58 });
+  const sleeve = new THREE.MeshStandardMaterial({ color: 0xf3eee4, roughness: 0.72 });
+
+  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.38, 22, 14), paint);
+  cowl.scale.set(1.62, 0.42, 0.78);
+  cowl.position.set(0, -0.08, 0.04);
+  const cowlLip = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.016, 8, 28, Math.PI), chrome);
+  cowlLip.rotation.set(Math.PI / 2, 0, Math.PI);
+  cowlLip.scale.set(1.55, 0.62, 1);
+  cowlLip.position.set(0, 0.06, 0.1);
+
+  const housing = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), paint);
+  housing.scale.set(1.2, 0.62, 0.72);
+  housing.position.set(0, 0.08, -0.24);
+  const lamp = new THREE.Mesh(
+    new THREE.SphereGeometry(0.078, 14, 10),
+    new THREE.MeshPhysicalMaterial({ color: 0xfff6d4, emissive: 0xffe08a, emissiveIntensity: 0.95, roughness: 0.12, metalness: 0.08, clearcoat: 1 }),
+  );
+  lamp.scale.set(1.2, 0.72, 0.42);
+  lamp.position.set(0, 0.08, -0.3);
+  const lampRing = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.012, 8, 18), chrome);
+  lampRing.position.set(0, 0.08, -0.292);
+  const riderLamp = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.012, 8, 18), chrome);
+  riderLamp.position.set(0, 0.12, -0.16);
+  riderLamp.rotation.x = 0.7;
+
+  const bars = new THREE.Group();
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.02, 12), chrome);
+  bar.rotation.z = Math.PI / 2;
+  bar.position.set(0, 0.15, 0.02);
+  const gripL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.17, 12), rubber);
+  gripL.rotation.z = Math.PI / 2;
+  gripL.position.set(-0.44, 0.15, 0.02);
+  const gripR = gripL.clone();
+  gripR.position.x = 0.44;
+  const leverL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.012, 0.018), chrome);
+  leverL.position.set(-0.3, 0.13, -0.05);
+  leverL.rotation.y = 0.18;
+  const leverR = leverL.clone();
+  leverR.position.x = 0.3;
+  leverR.rotation.y = -0.18;
+  bars.add(bar, gripL, gripR, leverL, leverR);
+
+  const handL = new THREE.Group();
+  const palmL = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), skin);
+  palmL.scale.set(1.15, 0.62, 1.25);
+  const knuckleL = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), skin);
+  knuckleL.position.set(-0.01, 0.02, -0.03);
+  const cuffL = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.044, 0.13, 8), sleeve);
+  cuffL.rotation.z = Math.PI / 2;
+  cuffL.position.set(0.09, -0.01, 0.05);
+  handL.add(palmL, knuckleL, cuffL);
+  handL.position.set(-0.44, 0.16, 0.03);
+  const handR = handL.clone();
+  handR.position.x = 0.44;
+  handR.scale.x = -1;
+  bars.add(handL, handR);
+
+  const stalkL = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.2, 6), chrome);
+  stalkL.position.set(-0.4, 0.3, 0.06);
+  stalkL.rotation.z = 0.28;
+  const stalkR = stalkL.clone();
+  stalkR.position.x = 0.4;
+  stalkR.rotation.z = -0.28;
+  const mirrorL = new THREE.Mesh(
+    new THREE.SphereGeometry(0.062, 14, 10),
+    new THREE.MeshBasicMaterial({ map: mirrorTexture(), toneMapped: false }),
+  );
+  const rimL = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.008, 6, 16), chrome);
+  rimL.scale.set(1.55, 1.05, 1);
+  rimL.position.copy(mirrorL.position);
+  rimL.position.z += 0.01;
+  mirrorL.scale.set(1.55, 1.05, 0.34);
+  mirrorL.position.set(-0.42, 0.48, 0.08);
+  rimL.position.set(-0.42, 0.48, 0.09);
+  const mirrorR = mirrorL.clone();
+  mirrorR.position.x = 0.42;
+  const rimR = rimL.clone();
+  rimR.position.x = 0.42;
+
+  const screen = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.62, 0.66, 0.16, 20, 1, true, Math.PI * 1.15, Math.PI * 0.7),
+    new THREE.MeshPhysicalMaterial({
+      map: glassTexture(),
+      color: 0xfff6e4,
+      transparent: true,
+      opacity: 0.28,
+      roughness: 0.04,
+      metalness: 0.02,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  screen.rotation.x = Math.PI / 2;
+  screen.position.set(0, 0.38, -0.02);
+  const glare = new THREE.Mesh(
+    new THREE.TorusGeometry(0.5, 0.008, 6, 24, Math.PI * 0.72),
+    new THREE.MeshBasicMaterial({ color: 0xfff4d2, transparent: true, opacity: 0.55, depthWrite: false }),
+  );
+  glare.rotation.x = Math.PI / 2;
+  glare.rotation.z = Math.PI * 0.14;
+  glare.position.set(0, 0.42, 0.02);
+
+  const dashCanvas = document.createElement("canvas");
+  dashCanvas.width = 512;
+  dashCanvas.height = 256;
+  const dashTexture = new THREE.CanvasTexture(dashCanvas);
+  dashTexture.colorSpace = THREE.SRGBColorSpace;
+  const dash = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.44, 0.22),
+    new THREE.MeshBasicMaterial({ map: dashTexture, toneMapped: false }),
+  );
+  dash.position.set(0, 0.26, 0.3);
+  dash.rotation.x = 0.22;
+  dash.renderOrder = 4;
+  const dashBezel = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.25, 0.018), chrome);
+  dashBezel.position.set(0, 0.255, 0.286);
+  dashBezel.rotation.x = 0.22;
+
+  const key = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0045, 6, 12), chrome);
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.05, 6), chrome);
+  cord.position.y = -0.03;
+  const tag = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.16, 0.09),
+    new THREE.MeshBasicMaterial({ map: textTexture(["goashirts"], "#111111", "#ffe08a", 256, 128), side: THREE.DoubleSide }),
+  );
+  tag.position.y = -0.09;
+  key.add(ring, cord, tag);
+  key.position.set(-0.1, 0.12, 0.34);
+
+  group.add(cowl, cowlLip, housing, lamp, lampRing, riderLamp, bars, stalkL, stalkR, mirrorL, mirrorR, rimL, rimR, screen, glare, dashBezel, dash, key);
+  group.userData.bars = bars;
+  group.userData.handL = handL;
+  group.userData.handR = handR;
+  group.userData.gripR = gripR;
+  group.userData.key = key;
+  group.userData.dashCanvas = dashCanvas;
+  group.userData.dashTexture = dashTexture;
+  group.userData.dashAt = 0;
+  return group;
+}
+
+export function paintCockpitDash(
+  cockpit: THREE.Group,
+  dash: { kmh: number; heat: number; patrao: boolean; sprint: boolean; cutmar: boolean; turbo: boolean },
+  now: number,
+) {
+  if (now - (cockpit.userData.dashAt as number) < 40) return;
+  cockpit.userData.dashAt = now;
+  const canvas = cockpit.userData.dashCanvas as HTMLCanvasElement;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const hot = dash.patrao || dash.sprint;
+  ctx.fillStyle = "#101418";
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = hot ? "#f0c419" : "#3d4a44";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 496, 240);
+  ctx.fillStyle = hot ? "#ffe08a" : "#f4f7f2";
+  ctx.font = "700 92px Poppins, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(dash.kmh), 168, 118);
+  ctx.font = "600 28px Poppins, sans-serif";
+  ctx.fillText("KM/H", 168, 188);
+  ctx.beginPath();
+  ctx.strokeStyle = "#2a3330";
+  ctx.lineWidth = 18;
+  ctx.lineCap = "round";
+  ctx.arc(372, 118, 58, Math.PI * 0.85, Math.PI * 2.15);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.strokeStyle = dash.patrao ? "#ffb000" : "#ffe08a";
+  ctx.arc(372, 118, 58, Math.PI * 0.85, Math.PI * 0.85 + Math.min(1, Math.max(0.12, dash.heat / 5)) * Math.PI * 1.3);
+  ctx.stroke();
+  ctx.fillStyle = "#ffe08a";
+  ctx.font = "700 26px Poppins, sans-serif";
+  ctx.fillText(dash.patrao ? "PATRAO" : `x${dash.heat}`, 372, 112);
+  ctx.font = "600 14px Poppins, sans-serif";
+  ctx.fillStyle = "#9aa49e";
+  ctx.fillText("HEAT", 372, 138);
+  ctx.fillStyle = dash.cutmar ? "#7af0ff" : "#33403c";
+  ctx.fillRect(292, 196, 86, 28);
+  ctx.fillStyle = dash.turbo ? "#ff7a18" : "#33403c";
+  ctx.fillRect(386, 196, 78, 28);
+  ctx.fillStyle = dash.cutmar || dash.turbo ? "#111111" : "#9aa49e";
+  ctx.font = "700 14px Poppins, sans-serif";
+  ctx.fillText("CUT-MAR", 335, 211);
+  ctx.fillStyle = dash.turbo ? "#111111" : "#9aa49e";
+  ctx.fillText("TURBO", 425, 211);
+  (cockpit.userData.dashTexture as THREE.CanvasTexture).needsUpdate = true;
 }
 
 export function makeBunting() {
