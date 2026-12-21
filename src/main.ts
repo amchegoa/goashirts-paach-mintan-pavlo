@@ -7,7 +7,8 @@ import { mountGoaMap, refreshGoaMap } from "./map";
 import { CircuitWorld } from "./world";
 import { RideAudio } from "./audio";
 import { setPaintedFacade } from "./models";
-import { loadPaintedTextures, type PaintedTextures } from "./textures";
+import { loadRideModels } from "./assets";
+import { loadPaintedTextures, setSurfaceMaps, type PaintedTextures } from "./textures";
 import "./style.css";
 
 type Circuit = ReturnType<typeof circuitById>;
@@ -132,9 +133,9 @@ function hearts() {
   document.querySelector("#patrao-tint")?.classList.toggle("hidden", !(run.patrao > 0));
   const lines = document.querySelector<HTMLElement>("#speedlines")!;
   const sprint = run.z / run.length >= 0.75;
-  const rush = run.boost > 0 || run.speed > 540 || sprint || run.patrao > 0;
-  lines.classList.toggle("on", rush && (state.mode === "run" || state.mode === "finish"));
-  lines.classList.toggle("sprint", sprint || run.patrao > 0);
+  const kmhNow = kmhOf(run.speed);
+  lines.classList.toggle("on", kmhNow >= 115 && (state.mode === "run" || state.mode === "finish"));
+  lines.classList.toggle("sprint", kmhNow >= 115 && (sprint || run.patrao > 0));
   const kmh = kmhOf(run.speed);
   document.querySelector("#edge-blur")?.classList.toggle("on", state.cam === "helmet" && kmh >= 115 && (state.mode === "run" || state.mode === "finish"));
   if (performance.now() > calloutUntil) document.querySelector("#callout")?.classList.add("hidden");
@@ -695,9 +696,12 @@ async function boot() {
   try {
     painted = await loadPaintedTextures();
     setPaintedFacade(painted.fontainhas);
+    setSurfaceMaps(painted);
   } catch {
     painted = null;
+    setSurfaceMaps(null);
   }
+  await loadRideModels();
   const requested = circuitById(state.circuitId);
   mountCircuit(requested.playable ? requested.id : "morjim");
   requestAnimationFrame(tick);

@@ -3,7 +3,8 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { routePoint } from "../shared/circuits.js";
-import { makeAdGantry, makeBillboard, makeBloom, makeBunting, makeChapel, makeCheckpointGantry, makeCockpit, makeHouse, makeJungleTree, makeKhuris, makeMilestone, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack, paintCockpitDash } from "./models";
+import { cloneFitted, rideModels } from "./assets";
+import { foliageClumpGeometry, makeAdGantry, makeBillboard, makeBloom, makeBunting, makeChapel, makeCheckpointGantry, makeCockpit, makeHouse, makeJungleTree, makeKhuris, makeMilestone, makeObstacle, makePalm, makePitstopBay, makeScooter, makeShack, paintCockpitDash } from "./models";
 import { fallTexture, grassTexture, sandTexture, signTexture, tileTexture, type PaintedTextures } from "./textures";
 
 type Circuit = {
@@ -286,6 +287,10 @@ export class CircuitWorld {
   private landBounce = 0;
   private lastPlace = 8;
   private skyDome: THREE.Object3D | null = null;
+  private roadShader: THREE.WebGLProgramParametersWithUniforms | null = null;
+  private holeSlots = Array.from({ length: 16 }, () => new THREE.Vector4());
+  private palmSlots: { matrix: THREE.Matrix4; variant: number }[] = [];
+  private palmMeshes: THREE.InstancedMesh[] = [];
   private finishGantry: THREE.Object3D | null = null;
   private groundShadow: THREE.Mesh | null = null;
   private draftRing: THREE.Mesh | null = null;
@@ -304,16 +309,22 @@ export class CircuitWorld {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMappingExposure = 1.08;
     this.scooter = makeScooter(circuit.rto.replace("-", " "), tee, helmet);
     this.cockpit = makeCockpit(0xd0121a);
     this.scene.add(this.camera);
     this.camera.add(this.cockpit);
-    this.cockpit.scale.setScalar(0.58);
-    this.cockpit.position.set(0, -0.38, -0.8);
+    this.cockpit.scale.setScalar(0.5);
+    this.cockpit.position.set(0, -0.46, -0.74);
     this.cockpit.rotation.x = 0.1;
+    this.cockpit.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+      }
+    });
     this.build();
     this.setupBloom();
     this.resize();
@@ -321,30 +332,43 @@ export class CircuitWorld {
 
   private build() {
     const circuit = this.circuit;
-    this.scene.fog = new THREE.FogExp2(circuit.id === "baga" ? 0x3a2448 : 0xe8b888, 0.0042);
+    this.scene.fog = new THREE.FogExp2(circuit.id === "baga" ? 0x3a2448 : 0xe2b07a, 0.0054);
     this.scene.background = new THREE.Color(circuit.id === "baga" ? 0x2a1838 : 0xf0a060);
     this.scene.add(this.painted ? this.paintedSky() : skyDome(circuit));
-    this.scene.add(new THREE.HemisphereLight(0xffe2c4, 0x6a4a38, 0.85));
-    this.sun.color.set(circuit.id === "baga" ? 0xffc8a0 : 0xffd2a0);
+    this.scene.add(new THREE.HemisphereLight(0xffe2c4, 0x6a4a38, 0.46));
+    this.sun.color.set(circuit.id === "baga" ? 0xffc8a0 : 0xffc48a);
+    this.sun.intensity = 2.35;
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.camera.near = 2;
-    this.sun.shadow.camera.far = 80;
-    this.sun.shadow.camera.left = -28;
-    this.sun.shadow.camera.right = 28;
-    this.sun.shadow.camera.top = 28;
-    this.sun.shadow.camera.bottom = -28;
-    this.sun.shadow.bias = -0.0008;
+    const shadowSize = window.innerWidth < 720 ? 1024 : 2048;
+    this.sun.shadow.mapSize.set(shadowSize, shadowSize);
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.far = 52;
+    this.sun.shadow.camera.left = -18;
+    this.sun.shadow.camera.right = 18;
+    this.sun.shadow.camera.top = 18;
+    this.sun.shadow.camera.bottom = -18;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.03;
+    this.buildEnvironment();
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
+    this.sun.shadow.camera.updateProjectionMatrix();
 
     const groundMap = this.painted?.laterite || (circuit.id === "valpoi" ? grassTexture() : circuit.id === "morjim" ? sandTexture() : tileTexture(circuit.ground, "#00000022"));
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), surface(0xffffff, groundMap));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), surface(0xffffff, groundMap, {
+      normalMap: this.painted?.lateriteNormal,
+      roughnessMap: this.painted?.lateriteRough,
+      roughness: 0.94,
+    }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = circuit.id === "valpoi" ? -10 : -0.08;
     ground.receiveShadow = true;
     this.scene.add(ground);
-    this.scene.add(ribbon(circuit, -42, 42, -0.22, surface(0xffffff, this.painted?.foliage || groundMap)));
+    this.scene.add(ribbon(circuit, -42, 42, -0.22, surface(0xffffff, this.painted?.foliage || groundMap, {
+      normalMap: this.painted?.foliageNormal,
+      roughnessMap: this.painted?.foliageRough,
+      roughness: 0.9,
+    })));
 
     if (circuit.sea || circuit.id === "panjim" || circuit.id === "morjim") {
       this.water = this.painted?.ocean || null;
@@ -360,15 +384,33 @@ export class CircuitWorld {
     }
 
     const roadMap = this.painted?.asphalt;
-    const road = ribbon(circuit, -ROAD_HALF, ROAD_HALF, 0.08, surface(0xffffff, roadMap, { roughness: 0.72, metalness: 0.08 }));
+    const roadMat = surface(0xffffff, roadMap, {
+      roughness: 0.78,
+      metalness: 0.06,
+      normalMap: this.painted?.asphaltNormal,
+      roughnessMap: this.painted?.asphaltRough,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+    });
+    this.hookRoadHoles(roadMat);
+    roadMat.envMapIntensity = 0.35;
+    const road = ribbon(circuit, -ROAD_HALF, ROAD_HALF, 0.08, roadMat);
     this.scene.add(road);
-    this.scene.add(laneDashes(circuit, -1.15));
-    this.scene.add(laneDashes(circuit, 1.15));
+    this.layWetPatches();
+    const dashL = laneDashes(circuit, -1.15);
+    const dashR = laneDashes(circuit, 1.15);
+    this.hookRoadHoles(dashL.material as THREE.Material);
+    this.hookRoadHoles(dashR.material as THREE.Material);
+    this.scene.add(dashL, dashR);
     this.scene.add(kerbMesh(circuit, -1));
     this.scene.add(kerbMesh(circuit, 1));
     const walkMap = this.painted?.laterite || (circuit.id === "morjim" ? sandTexture() : circuit.id === "valpoi" ? grassTexture() : tileTexture("#d9d0c2", "#c8bba8"));
-    this.scene.add(ribbon(circuit, -WALK_OUT, -KERB_OUT, 0.16, surface(0xffffff, walkMap)));
-    this.scene.add(ribbon(circuit, KERB_OUT, WALK_OUT, 0.16, surface(0xffffff, walkMap)));
+    const walkMat = surface(0xffffff, walkMap, {
+      roughness: 0.92,
+      normalMap: this.painted?.lateriteNormal,
+      roughnessMap: this.painted?.lateriteRough,
+    });
+    this.scene.add(ribbon(circuit, -WALK_OUT, -KERB_OUT, 0.16, walkMat));
+    this.scene.add(ribbon(circuit, KERB_OUT, WALK_OUT, 0.16, walkMat));
 
     if (!this.painted && (circuit.id === "morjim" || circuit.id === "panjim")) {
       const sunAt = sampleMeters(circuit, 86);
@@ -394,6 +436,8 @@ export class CircuitWorld {
     this.buildBursts();
     this.dress();
     this.setPieces();
+    this.plantRoadside();
+    this.buildPalmInstances();
     this.scooter.traverse((node) => {
       if (node instanceof THREE.Mesh) node.castShadow = false;
     });
@@ -412,6 +456,182 @@ export class CircuitWorld {
     this.confetti = new THREE.Points(confettiGeo, new THREE.PointsMaterial({ color: 0xffe08a, size: 0.16, transparent: true, opacity: 0.95 }));
     this.confetti.visible = false;
     this.scene.add(this.confetti);
+  }
+
+  private buildEnvironment() {
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      if (this.painted?.sky) {
+        const sky = this.painted.sky;
+        sky.mapping = THREE.EquirectangularReflectionMapping;
+        this.scene.environment = pmrem.fromEquirectangular(sky).texture;
+        this.scene.environmentIntensity = 1.15;
+      }
+      pmrem.dispose();
+      this.renderer.setRenderTarget(null);
+      this.renderer.shadowMap.needsUpdate = true;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    } catch {
+      this.scene.environment = null;
+    }
+  }
+
+  private hookRoadHoles(material: THREE.Material) {
+    material.customProgramCacheKey = () => "goa-road-holes";
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uHoles = { value: this.holeSlots };
+      shader.vertexShader = `varying vec3 vRoadWorld;\n${shader.vertexShader}`.replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+         vRoadWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+      shader.fragmentShader = `uniform vec4 uHoles[16];\nvarying vec3 vRoadWorld;\n${shader.fragmentShader}`.replace(
+        "#include <clipping_planes_fragment>",
+        `#include <clipping_planes_fragment>
+         for (int i = 0; i < 16; i++) {
+           vec4 hole = uHoles[i];
+           if (hole.w > 0.05 && distance(vRoadWorld.xz, hole.xz) < hole.w) discard;
+         }`,
+      );
+      this.roadShader = shader;
+    };
+  }
+
+  private updateRoadHoles(obstacles: Obstacle[], zMm: number) {
+    const holes = obstacles
+      .filter((item) => item.kind === "pothole" || item.kind === "puddle")
+      .filter((item) => item.z > zMm - 14000 && item.z < zMm + 78000)
+      .sort((a, b) => Math.abs(a.z - zMm) - Math.abs(b.z - zMm))
+      .slice(0, 16);
+    for (let i = 0; i < 16; i++) {
+      const item = holes[i];
+      if (!item) {
+        this.holeSlots[i].set(0, 0, 0, 0);
+        continue;
+      }
+      const op = sampleMeters(this.circuit, item.z / 1000);
+      const pos = offset(op, item.lane * LANE_M, 0.08);
+      this.holeSlots[i].set(pos.x, pos.y, pos.z, 0.86);
+    }
+  }
+
+  private layWetPatches() {
+    const lengthM = this.circuit.length / 1000;
+    const wet = new THREE.MeshPhysicalMaterial({
+      color: 0xc5e4f2,
+      roughness: 0.05,
+      metalness: 0.28,
+      transparent: true,
+      opacity: 0.94,
+      envMapIntensity: 2.6,
+      clearcoat: 1,
+      clearcoatRoughness: 0.04,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const damp = new THREE.MeshStandardMaterial({
+      color: 0x2a2c2e,
+      roughness: 0.32,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    for (let metre = 18; metre < lengthM - 8; metre += 11) {
+      const point = sampleMeters(this.circuit, metre);
+      const lane = ((Math.floor(metre / 11) % 3) - 1) * 0.7;
+      const puddle = metre % 22 < 11;
+      const patch = new THREE.Mesh(new THREE.CircleGeometry(puddle ? 0.62 + (metre % 5) * 0.04 : 0.85, 18), puddle ? wet : damp);
+      patch.rotation.set(-Math.PI / 2, Math.atan2(point.tx, point.tz), 0);
+      patch.scale.set(1.35, 0.85 + (metre % 3) * 0.08, 1);
+      patch.position.copy(offset(point, lane, 0.118));
+      patch.receiveShadow = true;
+      this.scene.add(patch);
+      this.scenery.push({ node: patch, z: metre });
+    }
+  }
+
+  private plantRoadside() {
+    const models = rideModels();
+    const lengthM = this.circuit.length / 1000;
+    const bushes: THREE.Matrix4[] = [];
+    const clumps: THREE.Matrix4[] = [];
+    const rocks: THREE.Matrix4[] = [];
+    const grass: THREE.Matrix4[] = [];
+    const place = (metre: number, side: number, dist: number, scale: number, yaw: number) => {
+      const point = sampleMeters(this.circuit, metre);
+      const matrix = new THREE.Matrix4();
+      const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      matrix.compose(offset(point, side * dist, 0.02), quat, new THREE.Vector3(scale, scale, scale));
+      return matrix;
+    };
+    for (let metre = 10; metre < lengthM - 4; metre += 4.2) {
+      for (const side of [-1, 1]) {
+        if (this.circuit.sea && side < 0 && metre % 8 < 4) continue;
+        const yaw = metre * 0.37 + side;
+        clumps.push(place(metre, side, 5.4 + (metre % 3) * 0.18, 0.85 + (metre % 4) * 0.06, yaw));
+        clumps.push(place(metre + 1.1, side, 5.95 + (metre % 2) * 0.14, 0.62 + (metre % 3) * 0.04, yaw + 0.9));
+        if (models.bushes[2] && Math.floor(metre) % 10 < 2) bushes.push(place(metre + 1.6, side, 5.7, 0.28, yaw + 1.2));
+        if (Math.floor(metre) % 8 < 4) rocks.push(place(metre + 1.4, side, 4.85, 0.7 + (metre % 3) * 0.12, yaw + 0.6));
+        grass.push(place(metre + 0.8, side, 4.55, 1.1, yaw + 1.1));
+      }
+    }
+    this.instanceFoliage(clumps);
+    if (models.bushes[2] && bushes.length) this.instanceProp(models.bushes[2], 0.55, bushes);
+    if (models.rocks[0]) this.instanceProp(models.rocks[0], 0.42, rocks.filter((_, i) => i % 2 === 0));
+    if (models.rocks[1] || models.rocks[0]) this.instanceProp(models.rocks[1] || models.rocks[0], 0.36, rocks.filter((_, i) => i % 2 === 1));
+    if (models.grass) this.instanceProp(models.grass, 0.38, grass);
+  }
+
+  private buildPalmInstances() {
+    const palms = rideModels().palms;
+    if (!palms.length || !this.palmSlots.length) return;
+    for (let variant = 0; variant < palms.length; variant++) {
+      const slots = this.palmSlots.filter((slot) => slot.variant % palms.length === variant);
+      if (slots.length) this.instanceProp(palms[variant], 6.4, slots.map((slot) => slot.matrix), true);
+    }
+  }
+
+  private instanceFoliage(matrices: THREE.Matrix4[]) {
+    if (!matrices.length) return;
+    const maps = this.painted?.foliage;
+    const material = new THREE.MeshStandardMaterial({
+      map: maps || null,
+      color: maps ? 0xe7f6d8 : 0x3d8a45,
+      roughness: 0.92,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const inst = new THREE.InstancedMesh(foliageClumpGeometry(), material, matrices.length);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    inst.frustumCulled = false;
+    matrices.forEach((matrix, index) => inst.setMatrixAt(index, matrix));
+    inst.instanceMatrix.needsUpdate = true;
+    this.scene.add(inst);
+  }
+
+  private instanceProp(source: THREE.Object3D, height: number, matrices: THREE.Matrix4[], track = false) {
+    const fitted = cloneFitted(source, height);
+    if (!fitted || !matrices.length) return;
+    fitted.updateMatrixWorld(true);
+    const meshes: THREE.Mesh[] = [];
+    fitted.traverse((node) => {
+      if (node instanceof THREE.Mesh) meshes.push(node);
+    });
+    for (const mesh of meshes) {
+      const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, matrices.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      const local = mesh.matrixWorld.clone();
+      matrices.forEach((matrix, index) => {
+        inst.setMatrixAt(index, matrix.clone().multiply(local));
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
+      if (track) this.palmMeshes.push(inst);
+    }
   }
 
   private hills() {
@@ -453,18 +673,25 @@ export class CircuitWorld {
         tree.position.copy(offset(point, side * 16.5));
         this.scene.add(tree);
       } else if (circuit.palms || circuit.id === "morjim") {
-        const palm = makePalm();
-        palm.scale.setScalar(1.45);
         const palmSide = circuit.sea ? (houseIndex % 3 === 0 ? 1 : -1) : side;
-        palm.position.copy(offset(point, palmSide * (circuit.sea ? 6.6 : 6.1)));
         const coast = (circuit.id === "morjim" || circuit.id === "panjim") && metre > lengthM * 0.56;
-        if (coast && palmSide < 0) palm.position.copy(offset(point, palmSide * 8.4));
-        palm.traverse((node) => {
-          if (node instanceof THREE.Mesh) node.castShadow = !coast;
-        });
-        this.scene.add(palm);
-        this.palms.push(palm);
-        this.scenery.push({ node: palm, z: metre });
+        const palmAt = offset(point, coast && palmSide < 0 ? palmSide * 8.4 : palmSide * (circuit.sea ? 6.6 : 6.1));
+        if (rideModels().palms.length) {
+          const matrix = new THREE.Matrix4();
+          const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(point.tx, point.tz) + houseIndex);
+          matrix.compose(palmAt, quat, new THREE.Vector3(1.05, 1.05, 1.05));
+          this.palmSlots.push({ matrix, variant: houseIndex });
+        } else {
+          const palm = makePalm(houseIndex);
+          palm.scale.setScalar(1.45);
+          palm.position.copy(palmAt);
+          palm.traverse((node) => {
+            if (node instanceof THREE.Mesh) node.castShadow = !coast;
+          });
+          this.scene.add(palm);
+          this.palms.push(palm);
+          this.scenery.push({ node: palm, z: metre });
+        }
         if (houseIndex % 2 === 0) {
           const bloom = makeBloom();
           bloom.position.copy(offset(point, palmSide * 5.4));
@@ -645,16 +872,24 @@ export class CircuitWorld {
       const point = sampleMeters(circuit, metre);
       for (const side of [-1, 1]) {
         if (circuit.sea && side < 0 && metre % 24 < 12) continue;
-        const palm = makePalm();
-        palm.scale.setScalar(1.95);
-        palm.position.copy(offset(point, side * 4.15));
-        palm.rotation.z = side * -0.22;
-        palm.traverse((node) => {
-          if (node instanceof THREE.Mesh) node.castShadow = tunnelIndex % 2 === 0;
-        });
-        this.scene.add(palm);
-        this.palms.push(palm);
-        this.scenery.push({ node: palm, z: metre });
+        const palmAt = offset(point, side * 4.15);
+        if (rideModels().palms.length) {
+          const matrix = new THREE.Matrix4();
+          const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.atan2(point.tx, point.tz), side * -0.12));
+          matrix.compose(palmAt, quat, new THREE.Vector3(1.15, 1.2, 1.15));
+          this.palmSlots.push({ matrix, variant: tunnelIndex });
+        } else {
+          const palm = makePalm(tunnelIndex);
+          palm.scale.setScalar(1.95);
+          palm.position.copy(palmAt);
+          palm.rotation.z = side * -0.22;
+          palm.traverse((node) => {
+            if (node instanceof THREE.Mesh) node.castShadow = tunnelIndex % 2 === 0;
+          });
+          this.scene.add(palm);
+          this.palms.push(palm);
+          this.scenery.push({ node: palm, z: metre });
+        }
         tunnelIndex += 1;
       }
     }
@@ -1169,7 +1404,9 @@ export class CircuitWorld {
     this.scooter.visible = this.camMode !== "helmet" && !(ride.invuln && ride.invuln % 6 < 3);
     this.cockpit.visible = this.camMode === "helmet";
     if (this.petals) this.petals.visible = this.camMode !== "helmet";
-    this.sun.position.copy(offset(point, -14, 26));
+    this.sun.position.copy(offset(point, -13, 6.4));
+    this.sun.position.x -= point.tx * 4;
+    this.sun.position.z -= point.tz * 4;
     this.sun.target.position.copy(offset(point, 0, 0));
     this.sun.target.updateMatrixWorld();
     if (this.motes) {
@@ -1192,7 +1429,10 @@ export class CircuitWorld {
       if (item.life <= 0) item.mesh.visible = false;
     }
     const scarf = this.scooter.userData.scarf as THREE.Object3D | undefined;
-    if (scarf) scarf.rotation.x = Math.sin(performance.now() * 0.012) * 0.35 - Math.min(0.5, speed * 0.0006);
+    if (scarf) {
+      scarf.rotation.x = -1.05 + Math.sin(performance.now() * 0.012) * 0.08;
+      scarf.rotation.z = 0.16;
+    }
     this.scooter.rotation.y = Math.atan2(point.tx, point.tz);
     const rider = this.scooter.userData.rider as THREE.Group;
     const lean = THREE.MathUtils.clamp((laneMilli - this.lastLane) * 0.012, -0.32, 0.32);
@@ -1238,8 +1478,8 @@ export class CircuitWorld {
       const handR = this.cockpit.userData.handR as THREE.Group;
       const tuck = ride.tuck ? 0.07 : 0;
       const twist = boost > 20 || ride.sprint || ride.patrao ? 0.42 : 0.06;
-      handL.position.set(-0.44, 0.16 - tuck, 0.03 + tuck * 0.4);
-      handR.position.set(0.44, 0.16 - tuck, 0.03 + tuck * 0.4);
+      handL.position.set(-0.46, 0.16 - tuck, 0.03 + tuck * 0.4);
+      handR.position.set(0.46, 0.16 - tuck, 0.03 + tuck * 0.4);
       handR.rotation.x = twist;
       const gripR = this.cockpit.userData.gripR as THREE.Object3D;
       gripR.rotation.x = twist;
@@ -1282,7 +1522,7 @@ export class CircuitWorld {
     }
     const flames = this.scooter.userData.flame as THREE.Object3D[] | undefined;
     if (flames) {
-      const lit = boost > 0 || speed > 540 || !!ride.patrao;
+      const lit = boost > 0;
       for (const flame of flames) {
         flame.visible = lit;
         flame.scale.setScalar(boost > 0 ? 1.35 : 1);
@@ -1306,6 +1546,7 @@ export class CircuitWorld {
     }
 
     const seen = new Set<number>();
+    this.updateRoadHoles(obstacles, zMm);
     for (const item of obstacles) {
       if (item.z < zMm - 8000 || item.z > zMm + 70000) continue;
       seen.add(item.id);
@@ -1319,7 +1560,7 @@ export class CircuitWorld {
         this.scene.add(mesh);
       }
       const op = sampleMeters(this.circuit, item.z / 1000);
-      mesh.position.copy(offset(op, item.lane * LANE_M, item.kind === "pothole" ? 0.02 : 0.04));
+      mesh.position.copy(offset(op, item.lane * LANE_M, item.kind === "pothole" || item.kind === "puddle" ? 0.08 : 0.04));
       mesh.rotation.y = Math.atan2(op.tx, op.tz);
       if (item.kind === "rival") {
         const prev = (mesh.userData.lastLane as number | undefined) ?? item.lane;
@@ -1338,6 +1579,11 @@ export class CircuitWorld {
       }
       const beacon = mesh.userData.beacon as THREE.Mesh | undefined;
       if (beacon) beacon.visible = Math.floor(performance.now() / 180) % 2 === 0;
+      const glow = mesh.userData.glow as THREE.PointLight | undefined;
+      if (glow) {
+        glow.visible = !!beacon?.visible;
+        glow.intensity = beacon?.visible ? 1.8 : 0;
+      }
       const orb = mesh.userData.orb as THREE.Object3D | undefined;
       if (orb) orb.rotation.y += 0.08;
       if (item.kind === "boost") mesh.position.y += Math.sin(performance.now() * 0.008) * 0.01;
