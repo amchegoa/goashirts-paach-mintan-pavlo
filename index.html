@@ -10,29 +10,41 @@
     <!-- ?embed=1 hides the announcement bar when the game is framed on goashirts.com/pages/play -->
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <script type="module" crossorigin src="./assets/index-O-ilEHH-.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BDvI4oEd.css">
+    <script type="module" crossorigin src="./assets/index-IkdR5djt.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CAAy04ST.css">
   </head>
   <body>
     <div id="app">
       <canvas id="view"></canvas>
       <div id="speedlines" class="speedlines" aria-hidden="true"></div>
       <button type="button" id="mute-btn" class="mute" aria-label="Mute sound">♪</button>
-      <div id="hud" class="hud">
+      <div id="hud" class="hud hidden">
         <div class="hud-top">
-          <div>
+          <div class="place-card">
+            <p class="place" id="hud-place">8 / 8</p>
+            <p class="hud-score"><span id="hud-score">0</span> · <span id="hud-progress">0%</span></p>
             <p class="kicker" id="hud-circuit">Morjim Circuit</p>
-            <p class="hud-score"><span id="hud-score">0</span> · <span id="hud-progress">0%</span> · <span id="hud-place">8/8</span></p>
           </div>
-          <p class="hearts" id="hud-hearts" aria-label="Goan luck">♥ ♥ ♥</p>
+          <div class="timer-card">
+            <p class="timer-read" id="hud-timer">0:00.00</p>
+            <p class="hearts" id="hud-hearts" aria-label="Goan luck">♥ ♥ ♥</p>
+          </div>
         </div>
-        <p class="kmh"><span id="hud-kmh">93</span><small>KM/H</small></p>
         <p class="heat" id="hud-heat">HEAT x1</p>
+        <canvas id="minimap" class="minimap" width="168" height="168" aria-label="Circuit mini-map"></canvas>
+        <canvas id="speedo" class="speedo" width="148" height="148" aria-label="Speedometer"></canvas>
+        <p class="kmh hidden"><span id="hud-kmh">93</span><small>KM/H</small></p>
       </div>
       <p id="callout" class="callout hidden"></p>
       <div id="patrao-tint" class="patrao-tint hidden" aria-hidden="true"></div>
-      <button type="button" id="horn-btn" class="horn" aria-label="Pip pip horn">PIP-PIP</button>
-      <button type="button" id="cam-btn" class="cam" aria-label="Toggle camera">HELMET</button>
+      <div id="ride-controls" class="ride-controls">
+        <button type="button" id="steer-left" class="steer" aria-label="Steer left">◀</button>
+        <button type="button" id="boost-btn" class="boost-btn" aria-label="Boost">BOOST</button>
+        <div class="boost-meter" aria-hidden="true"><span id="boost-fill"></span></div>
+        <button type="button" id="horn-btn" class="horn" aria-label="Pip pip horn">PIP-PIP</button>
+        <button type="button" id="steer-right" class="steer" aria-label="Steer right">▶</button>
+      </div>
+      <button type="button" id="cam-btn" class="cam" aria-label="Toggle camera">CHASE</button>
       <div id="edge-blur" class="edge-blur" aria-hidden="true"></div>
       <div id="attract" class="attract">
         <p class="wordmark">goashirts</p>
@@ -41,7 +53,7 @@
         <p class="gps" id="attract-gps">15.6305°N, 73.7330°E</p>
         <p class="best" id="attract-best">Personal best —</p>
         <button type="button" id="play-btn" class="play">Play</button>
-        <p class="hint">Swipe left or right to take the bars</p>
+        <p class="hint">Chase cam · steer the curves · boost, ramp, PIP-PIP</p>
         <div class="attract-nav">
           <button type="button" id="prev-circuit" aria-label="Previous circuit">‹</button>
           <button type="button" id="open-map">Goa map</button>
