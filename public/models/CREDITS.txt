@@ -1,0 +1,14 @@
+CC0 / public-domain models bundled for Goa Grand Prix.
+
+Kenney Car Kit (taxi, sedan, van, cone, Textures/colormap.png)
+https://kenney.nl/assets/car-kit
+License: CC0 1.0
+
+Quaternius Ultimate Nature Pack (PalmTree_1-3, Bush_1-2, Plant_5, Rock_3, Rock_Moss_2, Grass_2)
+https://quaternius.com/packs/ultimatenature.html
+License: CC0 1.0
+GLB copies obtained from the Quaternius showcase mirror.
+
+Poly Haven PBR textures (asphalt_02, red_laterite_soil_stones, palm_tree_bark, concrete_wall_008)
+https://polyhaven.com
+License: CC0 1.0

@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { facadeTexture, frondTexture, plateTexture, rentPlateTexture, roofTexture, teeTexture, textTexture } from "./textures";
+import { cloneFitted, rideModels } from "./assets";
+import { facadeTexture, frondTexture, plateTexture, rentPlateTexture, roofTexture, surfaceMaps, teeTexture, textTexture } from "./textures";
 
 let paintedFacade: THREE.Texture | null = null;
 
@@ -35,6 +36,19 @@ function shadow(radius: number) {
 function mat(color: number, extras: THREE.MeshToonMaterialParameters & { metalness?: number; roughness?: number } = {}) {
   const { metalness: _metal, roughness: _rough, ...rest } = extras;
   return new THREE.MeshToonMaterial({ color, gradientMap: TOON, ...rest });
+}
+
+function pbr(color: number, extras: THREE.MeshStandardMaterialParameters = {}) {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.04, ...extras });
+}
+
+function markShadow(root: THREE.Object3D) {
+  root.traverse((node) => {
+    if (node instanceof THREE.Mesh) {
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
+  });
 }
 
 function wheel(radius = 0.23, thick = 0.07) {
@@ -444,13 +458,64 @@ export function makeObstacle(kind: string, plate: string, circuitId = "morjim") 
     postL.position.x = -0.85;
     group.add(deck, lip, sign, post, postL, shadow(1.2));
   } else if (kind === "taxi" || kind === "hatch" || kind === "jeep" || kind === "delivery") {
-    const traffic = makeTraffic(kind);
-    group.add(traffic, shadow(kind === "delivery" ? 0.7 : 1.15));
-    group.userData.spin = traffic.userData.spin;
+    const models = rideModels();
+    const source = kind === "taxi" ? models.taxi : kind === "hatch" ? models.sedan : kind === "jeep" ? models.van : null;
+    const fitted = cloneFitted(source, kind === "jeep" ? 1.55 : 1.35);
+    if (fitted && kind !== "delivery") {
+      if (kind === "taxi") {
+        fitted.traverse((node) => {
+          if (!(node instanceof THREE.Mesh)) return;
+          const material = node.material;
+          if (material instanceof THREE.MeshStandardMaterial) {
+            node.material = material.clone();
+            (node.material as THREE.MeshStandardMaterial).color.offsetHSL(0.08, 0.15, 0.02);
+          }
+        });
+      }
+      const plate = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.42, 0.14),
+        new THREE.MeshBasicMaterial({ map: plateTexture(kind === "taxi" ? "GA 03 T" : "GA 03") }),
+      );
+      plate.position.set(0, 0.42, -1.35);
+      plate.rotation.y = Math.PI;
+      group.add(fitted, plate, shadow(1.15));
+    } else {
+      const traffic = makeTraffic(kind);
+      group.add(traffic, shadow(kind === "delivery" ? 0.7 : 1.15));
+      group.userData.spin = traffic.userData.spin;
+    }
   } else if (kind === "barrier") {
-    const yellow = mat(0xf2c318, { roughness: 0.42 });
-    const black = mat(0x141414, { roughness: 0.5 });
-    const steel = mat(0x2c2c2c, { metalness: 0.35, roughness: 0.55 });
+    const maps = surfaceMaps();
+    const yellow = pbr(0xd6a416, { roughness: 0.48, metalness: 0.18 });
+    const black = pbr(0x1a1a1a, { roughness: 0.62 });
+    const steel = pbr(0xb7b1a6, {
+      map: maps?.concrete,
+      normalMap: maps?.concreteNormal,
+      roughnessMap: maps?.concreteRough,
+      roughness: 0.86,
+      metalness: 0.08,
+    });
+    const jersey = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.72, 0.42), steel);
+    jersey.position.set(0, 0.36, -0.28);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.12, 0.44), yellow);
+    stripe.position.set(0, 0.52, -0.28);
+    group.add(jersey, stripe);
+    for (let i = 0; i < 4; i++) {
+      const bag = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), pbr(0xc2b089, { roughness: 0.92 }));
+      bag.scale.set(1.35, 0.55, 0.85);
+      bag.position.set(-0.55 + (i % 2) * 0.28, 0.1 + Math.floor(i / 2) * 0.16, 0.42);
+      bag.rotation.y = i * 0.4;
+      group.add(bag);
+    }
+    for (let i = 0; i < 7; i++) {
+      const rubble = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.08 + (i % 3) * 0.03, 0),
+        pbr(i % 2 ? 0xa24a32 : 0x6e3a28, { map: maps?.laterite, roughness: 0.95 }),
+      );
+      rubble.position.set(-0.7 + i * 0.22, 0.07, 0.62);
+      rubble.rotation.set(i * 0.5, i * 0.3, i * 0.2);
+      group.add(rubble);
+    }
     for (const x of [-0.7, 0.7]) {
       const legA = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.98, 0.08), yellow);
       legA.position.set(x, 0.5, 0.2);
@@ -492,49 +557,91 @@ export function makeObstacle(kind: string, plate: string, circuitId = "morjim") 
     );
     board.position.set(0, 1.18, 0.02);
     board.rotation.y = Math.PI;
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb000 }));
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xffb000, emissive: 0xff9a12, emissiveIntensity: 1.4, roughness: 0.3 }),
+    );
     beacon.position.set(0, 1.42, 0);
+    const glow = new THREE.PointLight(0xffb000, 1.6, 6, 2);
+    glow.position.set(0, 1.5, 0);
+    glow.castShadow = false;
     group.userData.beacon = beacon;
-    group.add(board, beacon, shadow(1.05));
+    group.userData.glow = glow;
+    const coneModel = cloneFitted(rideModels().cone, 0.48);
+    if (coneModel) {
+      coneModel.position.set(1.05, 0, 0.15);
+      group.add(coneModel);
+    }
+    group.add(board, beacon, glow, shadow(1.15));
+    markShadow(group);
   } else if (kind === "pothole" || kind === "puddle") {
+    const maps = surfaceMaps();
+    const profile = [
+      new THREE.Vector2(0.02, -0.28),
+      new THREE.Vector2(0.42, -0.28),
+      new THREE.Vector2(0.58, -0.16),
+      new THREE.Vector2(0.74, -0.05),
+      new THREE.Vector2(0.9, 0.012),
+      new THREE.Vector2(1.08, 0.034),
+    ];
     const bowl = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.48, 0.64, 0.08, 16),
-      mat(0x090807, { roughness: 1 }),
+      new THREE.LatheGeometry(profile, 26),
+      pbr(0x8a4630, {
+        map: maps?.laterite,
+        normalMap: maps?.lateriteNormal,
+        roughnessMap: maps?.lateriteRough,
+        roughness: 0.94,
+        side: THREE.DoubleSide,
+      }),
     );
-    bowl.position.y = 0.05;
-    const floor = jaggedPatch(0.5, 0x0c0b0a, 0.07);
-    const rim = jaggedPatch(0.86, 0xe8e2d6, 0.12);
-    const caution = new THREE.Mesh(
-      new THREE.RingGeometry(0.92, 1.08, 24),
-      new THREE.MeshBasicMaterial({ color: 0xffe14a, side: THREE.DoubleSide }),
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(0.46, 20),
+      pbr(0xc4623c, { map: maps?.laterite, normalMap: maps?.lateriteNormal, roughness: 0.96 }),
     );
-    caution.rotation.x = -Math.PI / 2;
-    caution.position.y = 0.13;
-    const mud = jaggedPatch(0.98, 0x5c4632, 0.094);
-    const lip = jaggedPatch(0.64, 0x2a2724, 0.088);
-    for (let i = 0; i < 14; i++) {
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.272;
+    const lip = new THREE.Mesh(
+      new THREE.RingGeometry(0.78, 1.16, 26),
+      pbr(0x3a342e, { map: maps?.asphalt, normalMap: maps?.asphaltNormal, roughnessMap: maps?.asphaltRough, roughness: 0.82, side: THREE.DoubleSide }),
+    );
+    lip.rotation.x = -Math.PI / 2;
+    lip.position.y = 0.03;
+    for (let i = 0; i < 18; i++) {
       const chip = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.045 + (i % 4) * 0.016, 0),
-        mat(i % 2 ? 0x9a9184 : 0x3a342e, { roughness: 1 }),
+        new THREE.DodecahedronGeometry(0.045 + (i % 4) * 0.02, 0),
+        pbr(i % 2 ? 0xb08968 : 0x4a3a30, { roughness: 0.9 }),
       );
-      const angle = i * 0.45;
-      chip.position.set(Math.cos(angle) * (0.72 + (i % 3) * 0.06), 0.118, Math.sin(angle) * (0.66 + (i % 2) * 0.07));
+      const angle = i * 0.38;
+      const radius = 0.88 + (i % 3) * 0.06;
+      chip.position.set(Math.cos(angle) * radius, 0.034, Math.sin(angle) * radius * 0.92);
       chip.rotation.set(i * 0.4, i * 0.7, i * 0.2);
       group.add(chip);
     }
-    for (const [x, z, rot, len] of [[0.32, 0.38, 0.7, 0.86], [-0.36, 0.22, -0.9, 0.7], [0.1, -0.42, 0.2, 0.78]] as const) {
-      const crack = new THREE.Mesh(new THREE.BoxGeometry(len, 0.014, 0.034), mat(0x1a1816, { roughness: 1 }));
-      crack.position.set(x, 0.114, z);
+    for (const [x, z, rot, len] of [[0.48, 0.52, 0.7, 1.05], [-0.5, 0.3, -0.9, 0.88], [0.16, -0.58, 0.2, 0.96]] as const) {
+      const crack = new THREE.Mesh(new THREE.BoxGeometry(len, 0.012, 0.035), pbr(0x141210, { roughness: 0.95 }));
+      crack.position.set(x, 0.022, z);
       crack.rotation.y = rot;
       group.add(crack);
     }
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.46, 10), mat(0xef6a12, { roughness: 0.55 }));
-    cone.position.set(1.02, 0.3, -0.22);
-    const coneBand = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.06, 10), mat(0xf7f3ea));
-    coneBand.position.set(1.02, 0.34, -0.22);
-    const coneBase = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.045, 0.3), mat(0x222222));
-    coneBase.position.set(1.02, 0.09, -0.22);
-    group.add(mud, rim, lip, bowl, floor, cone, coneBand, coneBase, caution, shadow(1.05));
+    if (kind === "puddle") {
+      const water = new THREE.Mesh(
+        new THREE.CircleGeometry(0.5, 22),
+        new THREE.MeshPhysicalMaterial({
+          color: 0x8eb4c4,
+          roughness: 0.06,
+          metalness: 0.22,
+          transparent: true,
+          opacity: 0.82,
+          envMapIntensity: 1.8,
+        }),
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.y = -0.16;
+      group.add(water);
+    }
+    group.userData.holeRadius = 0.86;
+    group.add(bowl, floor, lip);
+    markShadow(group);
   } else if (kind === "coin") {
     const orb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
     orb.position.y = 0.85;
@@ -603,9 +710,21 @@ function frondGeometry() {
 
 const FROND = frondGeometry();
 
-export function makePalm() {
+export function makePalm(variant = 0) {
+  const palms = rideModels().palms;
+  if (palms.length) {
+    const fitted = cloneFitted(palms[variant % palms.length], 6.4);
+    if (fitted) {
+      const group = new THREE.Group();
+      group.add(fitted);
+      group.userData.crown = fitted;
+      markShadow(group);
+      return group;
+    }
+  }
   const group = new THREE.Group();
-  const trunkMat = mat(0x8a5a32, { roughness: 0.92 });
+  const maps = surfaceMaps();
+  const trunkMat = pbr(0x8a5a32, { map: maps?.bark, normalMap: maps?.barkNormal, roughnessMap: maps?.barkRough, roughness: 0.9 });
   const ringMat = mat(0x6e4526, { roughness: 0.95 });
   let y = 0;
   let x = 0;
@@ -623,17 +742,17 @@ export function makePalm() {
   }
   const crown = new THREE.Group();
   crown.position.set(x, y + 0.12, 0);
-  const frondMat = new THREE.MeshToonMaterial({
+  const frondMat = pbr(0xffffff, {
     map: frondTexture(),
-    color: 0xffffff,
-    gradientMap: TOON,
+    roughness: 0.78,
     side: THREE.DoubleSide,
   });
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     const frond = new THREE.Mesh(FROND, frondMat);
-    frond.rotation.y = (i / 8) * Math.PI * 2;
-    frond.rotation.x = 0.72 + (i % 2) * 0.12;
-    frond.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.08;
+    frond.rotation.y = (i / 12) * Math.PI * 2;
+    frond.rotation.x = 0.62 + (i % 3) * 0.1;
+    frond.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.1;
+    frond.scale.setScalar(0.92 + (i % 3) * 0.08);
     crown.add(frond);
   }
   for (let i = 0; i < 4; i++) {
@@ -864,17 +983,29 @@ function makeTraffic(kind: string) {
     spin.push(wheel);
   };
   if (kind === "delivery") {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 1.15), mat(0xf0c419, { roughness: 0.4 }));
-    body.position.y = 0.48;
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.42), mat(0x1f6b3a));
-    box.position.set(0, 0.78, -0.42);
-    const rider = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.28, 3, 6), mat(0x2c4a7c));
-    rider.position.set(0, 0.95, 0.02);
-    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(0xf4f4f4));
-    lid.position.set(0, 1.28, 0.02);
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.72, 4, 10), pbr(0xf0c419, { roughness: 0.32, metalness: 0.18 }));
+    body.rotation.x = Math.PI / 2;
+    body.position.y = 0.5;
+    const shield = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), pbr(0xf7f1dc, { roughness: 0.28, metalness: 0.12 }));
+    shield.scale.set(1.05, 0.7, 0.45);
+    shield.position.set(0, 0.72, 0.42);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.38), pbr(0x1f6b3a, { roughness: 0.55 }));
+    box.position.set(0, 0.78, -0.46);
+    const rider = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.32, 4, 8), pbr(0x2c4a7c, { roughness: 0.62 }));
+    rider.position.set(0, 0.98, 0.02);
+    const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.22, 3, 6), pbr(0xc68642, { roughness: 0.55 }));
+    armL.position.set(-0.16, 0.92, 0.22);
+    armL.rotation.x = 0.9;
+    const armR = armL.clone();
+    armR.position.x = 0.16;
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), pbr(0xf4f4f4, { roughness: 0.35 }));
+    lid.position.set(0, 1.32, 0.02);
+    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), pbr(0x1a3040, { roughness: 0.12, metalness: 0.4 }));
+    visor.scale.set(1.1, 0.45, 0.55);
+    visor.position.set(0, 1.3, 0.1);
     addWheel(0, 0.42, 0.2);
     addWheel(0, -0.42, 0.2);
-    group.add(body, box, rider, lid);
+    group.add(body, shield, box, rider, armL, armR, lid, visor);
   } else {
     const paint = kind === "taxi" ? 0xf7f4ee : kind === "jeep" ? 0x3f4a32 : kind === "hatch" ? 0xd23b3b : 0xc5ced6;
     const roofPaint = kind === "taxi" ? 0x171717 : kind === "jeep" ? 0x3a4038 : 0x2a3036;
@@ -1107,28 +1238,61 @@ function glassTexture() {
   return texture;
 }
 
+function cable(points: THREE.Vector3[], material: THREE.Material) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.006, 5, false), material);
+}
+
+function glovedHand(glove: THREE.Material, skin: THREE.Material) {
+  const hand = new THREE.Group();
+  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), glove);
+  palm.scale.set(1.2, 0.58, 1.35);
+  const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), glove);
+  knuckle.position.set(-0.01, 0.018, -0.03);
+  for (let i = 0; i < 4; i++) {
+    const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.034, 3, 6), glove);
+    finger.rotation.x = 1.15;
+    finger.position.set(-0.028 + i * 0.018, -0.01, -0.055);
+    hand.add(finger);
+  }
+  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.03, 3, 6), skin);
+  thumb.rotation.z = 0.9;
+  thumb.position.set(0.04, -0.005, 0.01);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.046, 0.08, 10), glove);
+  cuff.rotation.z = Math.PI / 2;
+  cuff.position.set(0.08, -0.01, 0.04);
+  hand.add(palm, knuckle, thumb, cuff);
+  return hand;
+}
+
 export function makeCockpit(color = 0xd0121a) {
   const group = new THREE.Group();
   const paint = gloss(color);
-  const chrome = new THREE.MeshPhysicalMaterial({ color: 0xe7eef2, metalness: 1, roughness: 0.14, clearcoat: 0.55 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.88 });
-  const skin = new THREE.MeshStandardMaterial({ color: 0xc68642, roughness: 0.58 });
-  const sleeve = new THREE.MeshStandardMaterial({ color: 0xf3eee4, roughness: 0.72 });
+  paint.envMapIntensity = 1.15;
+  const chrome = new THREE.MeshPhysicalMaterial({ color: 0xe7eef2, metalness: 1, roughness: 0.12, clearcoat: 0.7, envMapIntensity: 1.3 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.86 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xc68642, roughness: 0.55 });
+  const glove = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.62, metalness: 0.08 });
+  const sleeve = new THREE.MeshStandardMaterial({ color: 0xf3eee4, roughness: 0.7 });
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7 });
 
-  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.38, 22, 14), paint);
-  cowl.scale.set(1.62, 0.42, 0.78);
+  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.4, 28, 18), paint);
+  cowl.scale.set(1.58, 0.46, 0.82);
   cowl.position.set(0, -0.08, 0.04);
+  const fender = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 12), paint);
+  fender.scale.set(1.15, 0.42, 1.35);
+  fender.position.set(0, -0.16, -0.28);
   const cowlLip = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.016, 8, 28, Math.PI), chrome);
   cowlLip.rotation.set(Math.PI / 2, 0, Math.PI);
   cowlLip.scale.set(1.55, 0.62, 1);
   cowlLip.position.set(0, 0.06, 0.1);
 
-  const housing = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), paint);
+  const housing = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), paint);
   housing.scale.set(1.2, 0.62, 0.72);
   housing.position.set(0, 0.08, -0.24);
   const lamp = new THREE.Mesh(
-    new THREE.SphereGeometry(0.078, 14, 10),
-    new THREE.MeshPhysicalMaterial({ color: 0xfff6d4, emissive: 0xffe08a, emissiveIntensity: 0.95, roughness: 0.12, metalness: 0.08, clearcoat: 1 }),
+    new THREE.SphereGeometry(0.078, 16, 12),
+    new THREE.MeshPhysicalMaterial({ color: 0xfff6d4, emissive: 0xffe08a, emissiveIntensity: 0.95, roughness: 0.08, metalness: 0.08, clearcoat: 1 }),
   );
   lamp.scale.set(1.2, 0.72, 0.42);
   lamp.position.set(0, 0.08, -0.3);
@@ -1139,36 +1303,61 @@ export function makeCockpit(color = 0xd0121a) {
   riderLamp.rotation.x = 0.7;
 
   const bars = new THREE.Group();
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.02, 12), chrome);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.08, 14), chrome);
   bar.rotation.z = Math.PI / 2;
   bar.position.set(0, 0.15, 0.02);
-  const gripL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.17, 12), rubber);
+  const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.06), chrome);
+  clamp.position.set(0, 0.13, 0.02);
+  const gripL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.03, 0.18, 14), rubber);
   gripL.rotation.z = Math.PI / 2;
-  gripL.position.set(-0.44, 0.15, 0.02);
+  gripL.position.set(-0.46, 0.15, 0.02);
   const gripR = gripL.clone();
-  gripR.position.x = 0.44;
-  const leverL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.012, 0.018), chrome);
-  leverL.position.set(-0.3, 0.13, -0.05);
-  leverL.rotation.y = 0.18;
+  gripR.position.x = 0.46;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      const ridge = new THREE.Mesh(new THREE.TorusGeometry(0.033, 0.0035, 5, 10), rubber);
+      ridge.rotation.y = Math.PI / 2;
+      ridge.position.set(side * (0.4 + i * 0.028), 0.15, 0.02);
+      bars.add(ridge);
+    }
+  }
+  const leverL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.012, 0.02), chrome);
+  leverL.position.set(-0.3, 0.125, -0.06);
+  leverL.rotation.y = 0.22;
   const leverR = leverL.clone();
   leverR.position.x = 0.3;
-  leverR.rotation.y = -0.18;
-  bars.add(bar, gripL, gripR, leverL, leverR);
+  leverR.rotation.y = -0.22;
+  const pivotL = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 8), chrome);
+  pivotL.rotation.x = Math.PI / 2;
+  pivotL.position.set(-0.22, 0.14, -0.02);
+  const pivotR = pivotL.clone();
+  pivotR.position.x = 0.22;
+  bars.add(bar, clamp, gripL, gripR, leverL, leverR, pivotL, pivotR);
+  bars.add(
+    cable([new THREE.Vector3(-0.22, 0.14, -0.02), new THREE.Vector3(-0.12, 0.08, 0.08), new THREE.Vector3(-0.04, 0.02, 0.16)], cableMat),
+    cable([new THREE.Vector3(0.22, 0.14, -0.02), new THREE.Vector3(0.12, 0.08, 0.08), new THREE.Vector3(0.05, 0.02, 0.16)], cableMat),
+  );
 
-  const handL = new THREE.Group();
-  const palmL = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), skin);
-  palmL.scale.set(1.15, 0.62, 1.25);
-  const knuckleL = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), skin);
-  knuckleL.position.set(-0.01, 0.02, -0.03);
-  const cuffL = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.044, 0.13, 8), sleeve);
-  cuffL.rotation.z = Math.PI / 2;
-  cuffL.position.set(0.09, -0.01, 0.05);
-  handL.add(palmL, knuckleL, cuffL);
-  handL.position.set(-0.44, 0.16, 0.03);
-  const handR = handL.clone();
-  handR.position.x = 0.44;
+  const handL = glovedHand(glove, skin);
+  handL.position.set(-0.46, 0.16, 0.03);
+  const handR = glovedHand(glove, skin);
+  handR.position.x = 0.46;
   handR.scale.x = -1;
   bars.add(handL, handR);
+
+  const armL = new THREE.Group();
+  const forearmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.28, 4, 8), sleeve);
+  forearmL.rotation.z = 1.15;
+  forearmL.position.set(0.16, -0.08, 0.12);
+  const cuffArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.06, 8), glove);
+  cuffArmL.rotation.z = 1.15;
+  cuffArmL.position.set(0.04, -0.02, 0.06);
+  armL.add(forearmL, cuffArmL);
+  armL.position.set(-0.52, 0.08, 0.16);
+  const armR = armL.clone();
+  armR.position.x = 0.52;
+  armR.scale.x = -1;
+  group.add(armL, armR);
 
   const stalkL = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.2, 6), chrome);
   stalkL.position.set(-0.4, 0.3, 0.06);
@@ -1178,7 +1367,14 @@ export function makeCockpit(color = 0xd0121a) {
   stalkR.rotation.z = -0.28;
   const mirrorL = new THREE.Mesh(
     new THREE.SphereGeometry(0.062, 14, 10),
-    new THREE.MeshBasicMaterial({ map: mirrorTexture(), toneMapped: false }),
+    new THREE.MeshPhysicalMaterial({
+      map: mirrorTexture(),
+      color: 0xffffff,
+      metalness: 0.72,
+      roughness: 0.08,
+      envMapIntensity: 1.35,
+      clearcoat: 1,
+    }),
   );
   const rimL = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.008, 6, 16), chrome);
   rimL.scale.set(1.55, 1.05, 1);
@@ -1223,14 +1419,14 @@ export function makeCockpit(color = 0xd0121a) {
   const dashTexture = new THREE.CanvasTexture(dashCanvas);
   dashTexture.colorSpace = THREE.SRGBColorSpace;
   const dash = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.44, 0.22),
+    new THREE.PlaneGeometry(0.36, 0.18),
     new THREE.MeshBasicMaterial({ map: dashTexture, toneMapped: false }),
   );
-  dash.position.set(0, 0.26, 0.3);
+  dash.position.set(0, 0.24, 0.3);
   dash.rotation.x = 0.22;
   dash.renderOrder = 4;
-  const dashBezel = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.25, 0.018), chrome);
-  dashBezel.position.set(0, 0.255, 0.286);
+  const dashBezel = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.21, 0.018), chrome);
+  dashBezel.position.set(0, 0.235, 0.286);
   dashBezel.rotation.x = 0.22;
 
   const key = new THREE.Group();
@@ -1245,7 +1441,8 @@ export function makeCockpit(color = 0xd0121a) {
   key.add(ring, cord, tag);
   key.position.set(-0.1, 0.12, 0.34);
 
-  group.add(cowl, cowlLip, housing, lamp, lampRing, riderLamp, bars, stalkL, stalkR, mirrorL, mirrorR, rimL, rimR, screen, glare, dashBezel, dash, key);
+  group.add(cowl, fender, cowlLip, housing, lamp, lampRing, riderLamp, bars, stalkL, stalkR, mirrorL, mirrorR, rimL, rimR, screen, glare, dashBezel, dash, key);
+  markShadow(group);
   group.userData.bars = bars;
   group.userData.handL = handL;
   group.userData.handR = handR;

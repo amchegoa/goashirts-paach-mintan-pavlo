@@ -2,20 +2,42 @@ import * as THREE from "three";
 
 export type PaintedTextures = {
   asphalt: THREE.Texture;
+  asphaltNormal: THREE.Texture;
+  asphaltRough: THREE.Texture;
   fontainhas: THREE.Texture;
   ocean: THREE.Texture;
   laterite: THREE.Texture;
+  lateriteNormal: THREE.Texture;
+  lateriteRough: THREE.Texture;
+  bark: THREE.Texture;
+  barkNormal: THREE.Texture;
+  barkRough: THREE.Texture;
+  concrete: THREE.Texture;
+  concreteNormal: THREE.Texture;
+  concreteRough: THREE.Texture;
   foliage: THREE.Texture;
+  foliageNormal: THREE.Texture;
+  foliageRough: THREE.Texture;
   sky: THREE.Texture;
 };
+
+let loadedSurfaces: PaintedTextures | null = null;
+
+export function setSurfaceMaps(maps: PaintedTextures | null) {
+  loadedSurfaces = maps;
+}
+
+export function surfaceMaps() {
+  return loadedSurfaces;
+}
 
 function textureUrl(name: string) {
   const base = import.meta.env.BASE_URL || "./";
   return `${base}textures/${name}`;
 }
 
-function prep(texture: THREE.Texture, repeatX = 1, repeatY = 1) {
-  texture.colorSpace = THREE.SRGBColorSpace;
+function prep(texture: THREE.Texture, repeatX = 1, repeatY = 1, color = true) {
+  texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 8;
@@ -43,26 +65,99 @@ export function loadPaintedTextures() {
       loader.load(textureUrl(name), resolve, undefined, reject);
     });
   return Promise.all([
-    load("asphalt.jpg"),
+    load("asphalt_diff.jpg"),
+    load("asphalt_nor.jpg"),
+    load("asphalt_rough.jpg"),
     load("fontainhas.jpg"),
     load("ocean.jpg"),
-    load("laterite.jpg"),
+    load("laterite_diff.jpg"),
+    load("laterite_nor.jpg"),
+    load("laterite_rough.jpg"),
+    load("bark_diff.jpg"),
+    load("bark_nor.jpg"),
+    load("bark_rough.jpg"),
+    load("concrete_diff.jpg"),
+    load("concrete_nor.jpg"),
+    load("concrete_rough.jpg"),
     load("foliage.jpg"),
     load("sky.jpg"),
-  ]).then(([asphalt, fontainhas, ocean, laterite, foliage, sky]) => {
+  ]).then(([asphalt, asphaltNormal, asphaltRough, fontainhas, ocean, laterite, lateriteNormal, lateriteRough, bark, barkNormal, barkRough, concrete, concreteNormal, concreteRough, foliage, sky]) => {
+    const foliageMaps = foliageSurface(foliage);
     sky.colorSpace = THREE.SRGBColorSpace;
     sky.wrapS = THREE.ClampToEdgeWrapping;
     sky.wrapT = THREE.ClampToEdgeWrapping;
     sky.anisotropy = 4;
     return {
-      asphalt: cropAsphalt(asphalt),
+      asphalt: prep(asphalt, 3, 18),
+      asphaltNormal: prep(asphaltNormal, 3, 18, false),
+      asphaltRough: prep(asphaltRough, 3, 18, false),
       fontainhas: prep(fontainhas, 1, 1),
       ocean: prep(ocean, 1, 1),
-      laterite: prep(laterite, 2, 2),
+      laterite: prep(laterite, 4, 4),
+      lateriteNormal: prep(lateriteNormal, 4, 4, false),
+      lateriteRough: prep(lateriteRough, 4, 4, false),
+      bark: prep(bark, 1, 2),
+      barkNormal: prep(barkNormal, 1, 2, false),
+      barkRough: prep(barkRough, 1, 2, false),
+      concrete: prep(concrete, 1, 1),
+      concreteNormal: prep(concreteNormal, 1, 1, false),
+      concreteRough: prep(concreteRough, 1, 1, false),
       foliage: prep(foliage, 2, 2),
+      foliageNormal: prep(foliageMaps.normal, 2, 2, false),
+      foliageRough: prep(foliageMaps.rough, 2, 2, false),
       sky,
     } satisfies PaintedTextures;
   });
+}
+
+function foliageSurface(texture: THREE.Texture) {
+  const image = texture.image as HTMLImageElement;
+  const width = Math.max(2, image?.width || 256);
+  const height = Math.max(2, image?.height || 256);
+  const src = document.createElement("canvas");
+  src.width = width;
+  src.height = height;
+  const srcCtx = src.getContext("2d");
+  const normalCanvas = document.createElement("canvas");
+  normalCanvas.width = width;
+  normalCanvas.height = height;
+  const roughCanvas = document.createElement("canvas");
+  roughCanvas.width = width;
+  roughCanvas.height = height;
+  const normalCtx = normalCanvas.getContext("2d");
+  const roughCtx = roughCanvas.getContext("2d");
+  if (!srcCtx || !normalCtx || !roughCtx || !image) {
+    return { normal: texture, rough: texture };
+  }
+  srcCtx.drawImage(image, 0, 0, width, height);
+  const pixels = srcCtx.getImageData(0, 0, width, height).data;
+  const normal = normalCtx.createImageData(width, height);
+  const rough = roughCtx.createImageData(width, height);
+  const lum = (x: number, y: number) => {
+    const ix = ((x + width) % width) * 4;
+    const iy = ((y + height) % height) * width * 4;
+    const i = iy + ix;
+    return (pixels[i] * 0.3 + pixels[i + 1] * 0.59 + pixels[i + 2] * 0.11) / 255;
+  };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const dx = lum(x + 1, y) - lum(x - 1, y);
+      const dy = lum(x, y + 1) - lum(x, y - 1);
+      const i = (y * width + x) * 4;
+      normal.data[i] = Math.round((0.5 - dx * 1.8) * 255);
+      normal.data[i + 1] = Math.round((0.5 - dy * 1.8) * 255);
+      normal.data[i + 2] = 255;
+      normal.data[i + 3] = 255;
+      const shade = Math.round(150 + lum(x, y) * 80);
+      rough.data[i] = shade;
+      rough.data[i + 1] = shade;
+      rough.data[i + 2] = shade;
+      rough.data[i + 3] = 255;
+    }
+  }
+  normalCtx.putImageData(normal, 0, 0);
+  roughCtx.putImageData(rough, 0, 0);
+  return { normal: new THREE.CanvasTexture(normalCanvas), rough: new THREE.CanvasTexture(roughCanvas) };
 }
 
 function canvas(width: number, height: number) {

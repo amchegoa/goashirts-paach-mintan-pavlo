@@ -7,7 +7,8 @@ import { mountGoaMap, refreshGoaMap } from "./map";
 import { CircuitWorld } from "./world";
 import { RideAudio } from "./audio";
 import { setPaintedFacade } from "./models";
-import { loadPaintedTextures, type PaintedTextures } from "./textures";
+import { loadRideModels } from "./assets";
+import { loadPaintedTextures, setSurfaceMaps, type PaintedTextures } from "./textures";
 import "./style.css";
 
 type Circuit = ReturnType<typeof circuitById>;
@@ -687,9 +688,12 @@ async function boot() {
   try {
     painted = await loadPaintedTextures();
     setPaintedFacade(painted.fontainhas);
+    setSurfaceMaps(painted);
   } catch {
     painted = null;
+    setSurfaceMaps(null);
   }
+  await loadRideModels();
   const requested = circuitById(state.circuitId);
   mountCircuit(requested.playable ? requested.id : "morjim");
   requestAnimationFrame(tick);
