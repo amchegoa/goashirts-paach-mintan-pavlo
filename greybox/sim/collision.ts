@@ -130,6 +130,69 @@ function rayCircle(
   return { t, nx, nz, px: cx, pz: cz };
 }
 
+/** Sweep a heading-aligned capsule, approximated by circles along the body. */
+export function sweepCapsuleWorld(
+  x: number,
+  z: number,
+  yaw: number,
+  dx: number,
+  dz: number,
+  radius: number,
+  halfLength: number,
+  world: StaticWorld,
+): Hit | null {
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  let best: Hit | null = null;
+  for (const along of [-halfLength, 0, halfLength]) {
+    const hit = sweepCircleWorld(x + fx * along, z + fz * along, dx, dz, radius, world);
+    if (hit && (!best || hit.t < best.t)) best = hit;
+  }
+  return best;
+}
+
+/**
+ * Sweep the drawn proxy. The centre capsule misses the nose and tail corners,
+ * so those corners are sampled as well.
+ */
+export function sweepProxyWorld(
+  x: number,
+  z: number,
+  yaw: number,
+  dx: number,
+  dz: number,
+  world: StaticWorld,
+): Hit | null {
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  const rx = Math.cos(yaw);
+  const rz = -Math.sin(yaw);
+  const samples: Array<[number, number, number]> = [
+    [0, 0, CONFIG.capsuleRadius],
+    [0, CONFIG.capsuleHalfLength, CONFIG.capsuleRadius],
+    [0, -CONFIG.capsuleHalfLength, CONFIG.capsuleRadius],
+    [CONFIG.proxyHalfWidth, CONFIG.proxyFront, 0.04],
+    [-CONFIG.proxyHalfWidth, CONFIG.proxyFront, 0.04],
+    [CONFIG.proxyHalfWidth, -CONFIG.proxyRear, 0.04],
+    [-CONFIG.proxyHalfWidth, -CONFIG.proxyRear, 0.04],
+    [0, CONFIG.proxyFront, 0.04],
+    [0, -CONFIG.proxyRear, 0.04],
+  ];
+  let best: Hit | null = null;
+  for (const [lateral, along, radius] of samples) {
+    const hit = sweepCircleWorld(
+      x + rx * lateral + fx * along,
+      z + rz * lateral + fz * along,
+      dx,
+      dz,
+      radius,
+      world,
+    );
+    if (hit && (!best || hit.t < best.t)) best = hit;
+  }
+  return best;
+}
+
 export function sweepCircleWorld(
   x: number,
   z: number,

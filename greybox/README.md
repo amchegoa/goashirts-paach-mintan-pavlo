@@ -25,4 +25,6 @@ node --experimental-strip-types greybox/test/measure.ts
 
 The debug overlay shows speed, slip angles, yaw rate, grip, contact normal, and frame time.
 
+Steering input maps to turn radius across the input range. A brake-in-turn slide is caught by countersteer, then releasing the steer. Holding the original steer keeps the slide. Catching a slide can use more steering lock than the normal speed-sensitive limit.
+
 Do not deploy this folder over `main` or `gh-pages`.

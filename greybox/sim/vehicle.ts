@@ -1,5 +1,5 @@
 import { CONFIG, DT } from "./config.ts";
-import { resolveContact, sweepCircleWorld, type Hit, type StaticWorld } from "./collision.ts";
+import { resolveContact, sweepProxyWorld, type Hit, type StaticWorld } from "./collision.ts";
 import type { SurfaceQuery } from "./surfaces.ts";
 
 export type VehicleInput = {
@@ -75,9 +75,19 @@ function damp(current: number, target: number, rate: number, dt: number) {
   return current + (target - current) * (1 - Math.exp(-rate * dt));
 }
 
-function maxSteer(speed: number) {
+function briefMaxSteer(speed: number) {
   const t = clamp(speed / CONFIG.topSpeed, 0, 1);
   return CONFIG.maxSteerLow + (CONFIG.maxSteerHigh - CONFIG.maxSteerLow) * t;
+}
+
+/** Full input sits just past the grip-limited bicycle angle, so radius still changes with input. */
+export function maxSteer(speed: number, slip = 0) {
+  const gripAngle = Math.atan((CONFIG.asphaltMu * CONFIG.gravity * CONFIG.wheelbase) / Math.max(speed * speed, 4));
+  const usable = Math.min(briefMaxSteer(speed), gripAngle * CONFIG.steerGripMargin);
+  if (Math.abs(slip) > 0.16) {
+    return Math.max(usable, Math.min(CONFIG.slideSteerLimit, Math.abs(slip) + 0.12));
+  }
+  return usable;
 }
 
 function limitGrip(fx: number, fy: number, limit: number): [number, number, number] {
@@ -98,7 +108,14 @@ function right(yaw: number) {
 export function simulate(state: VehicleState, input: VehicleInput, world: SimWorld, dt = DT) {
   const speed = Math.hypot(state.vx, state.vz);
   const steerCmd = clamp(input.steer, -1, 1);
-  let steerTarget = steerCmd * maxSteer(speed);
+  const slipHint = Math.atan2(state.v, Math.max(state.u, 1));
+  const counteringNow = Math.abs(slipHint) > 0.1 && steerCmd * slipHint > 0.05;
+  // Extra lock is only for catching a slide. Opening it while the player is still
+  // steering into a braked turn drove the rear past the angle the wheel could catch.
+  const catchSlide = counteringNow && Math.abs(slipHint) > 0.16;
+  // Digital and partial countersteer both need enough lock to point along the slide.
+  const catchCmd = catchSlide ? Math.sign(steerCmd) * Math.min(1, Math.abs(steerCmd) / 0.55) : steerCmd;
+  let steerTarget = catchCmd * maxSteer(speed, catchSlide ? slipHint : 0);
 
   const surface = world.surfaceAt(state.x, state.z);
   state.surface = surface.name;
@@ -110,22 +127,29 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   let v = state.vx * r.x + state.vz * r.z;
 
   const alphaRPreview = Math.atan2(v - CONFIG.lr * state.yawRate, Math.max(u, 1));
-  if (Math.abs(alphaRPreview) > 0.08) {
+  if (Math.abs(alphaRPreview) > 0.08 && !catchSlide) {
     steerTarget += clamp(-alphaRPreview * CONFIG.counterAssist * 4, -CONFIG.counterAssist, CONFIG.counterAssist);
   }
-  state.steer = damp(state.steer, steerTarget, CONFIG.steerDamp, dt);
+  const reversing = state.steer * steerTarget < 0 || Math.abs(steerTarget) + 0.02 < Math.abs(state.steer);
+  state.steer = damp(state.steer, steerTarget, reversing ? CONFIG.steerReverseDamp : CONFIG.steerDamp, dt);
+  if (!catchSlide) {
+    const cap = briefMaxSteer(speed);
+    state.steer = clamp(state.steer, -cap, cap);
+  }
 
   const throttle = clamp(input.throttle, 0, 1);
   const brake = clamp(input.brake, 0, 1);
-  const engine = throttle * CONFIG.engineForce * clamp(1 - Math.max(u, 0) / CONFIG.topSpeed, 0, 1);
+  const engine = throttle * CONFIG.engineForce * clamp(1 - Math.max(u, 0) / CONFIG.engineTaperSpeed, 0, 1);
+  const governor = u > CONFIG.topSpeed ? (u - CONFIG.topSpeed) * 900 : 0;
   const drag = CONFIG.drag * surface.dragScale * u * Math.abs(u) + CONFIG.rolling * Math.sign(u || 0);
   let brakeForce = brake * CONFIG.brakeForce;
   if (u <= 0.05) brakeForce = 0;
-  let fx = engine - drag - brakeForce;
+  let fx = engine - drag - brakeForce - governor;
   if (u < 0.4 && brake > 0) fx = Math.min(fx, 0);
 
   const slideTarget = brake > 0.25 && Math.abs(steerCmd) > 0.28 && u > 6 ? CONFIG.rearSlideDrop : 0;
-  state.rearDrop = damp(state.rearDrop, slideTarget, slideTarget > state.rearDrop ? 8 : 3.2, dt);
+  const countering = Math.abs(slipHint) > 0.1 && steerCmd * slipHint > 0.05;
+  state.rearDrop = damp(state.rearDrop, countering ? 0 : slideTarget, slideTarget > state.rearDrop && !countering ? 6 : 7.5, dt);
 
   const transfer = (CONFIG.mass * state.longAccel * CONFIG.cgHeight) / CONFIG.wheelbase;
   const loadF = clamp(CONFIG.staticFrontLoad - transfer, CONFIG.minLoad, CONFIG.maxLoad);
@@ -136,7 +160,7 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   let fyF = -CONFIG.corneringFront * alphaF;
   let fyR = -CONFIG.corneringRear * alphaR;
   const muF = surface.mu;
-  const muR = surface.mu * (1 - state.rearDrop);
+  const muR = surface.mu * Math.max(CONFIG.rearLatFloor, 1 - state.rearDrop);
   const limitedF = limitGrip(fx * 0.35, fyF, muF * loadF);
   const limitedR = limitGrip(fx * 0.65, fyR, muR * loadR);
   const fxF = limitedF[0];
@@ -158,6 +182,11 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
 
   let yawRate = state.yawRate + ((CONFIG.lf * frontLat - CONFIG.lr * fyR) / CONFIG.inertia) * dt;
   yawRate *= Math.exp(-CONFIG.yawDamp * dt * (speed < CONFIG.walkSpeed ? 1.6 : 0.35));
+  if (countering && Math.abs(slipHint) > 0.16) yawRate *= Math.exp(-4.2 * dt);
+  // A held brake-in-turn can otherwise yaw the rear past a catchable angle.
+  const slideSlip = Math.abs(alphaRPreview);
+  if (brake > 0.2 && slideSlip > 0.38) yawRate *= Math.exp(-(slideSlip - 0.38) * 14 * dt);
+  else if (slideSlip > 0.7) yawRate *= Math.exp(-(slideSlip - 0.7) * 8 * dt);
 
   u = state.vx * f.x + state.vz * f.z;
   const kin = (u * Math.tan(state.steer)) / CONFIG.wheelbase;
@@ -210,7 +239,7 @@ function sweepAndResolve(state: VehicleState, colliders: StaticWorld, dt: number
   for (let iter = 0; iter < 4 && remaining > 1e-5; iter++) {
     const dx = state.vx * remaining;
     const dz = state.vz * remaining;
-    const hit = sweepCircleWorld(state.x, state.z, dx, dz, CONFIG.capsuleRadius, colliders);
+    const hit = sweepProxyWorld(state.x, state.z, state.yaw, dx, dz, colliders);
     if (!hit) {
       state.x += dx;
       state.z += dz;

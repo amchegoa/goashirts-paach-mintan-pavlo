@@ -22,16 +22,20 @@ export function surfaceAt(x: number, z: number): Surface {
 export function testWorld(): StaticWorld {
   const a = TEST_AREA.sand;
   const pad = 1.2;
-  const minX = a.minX - pad;
-  const maxX = a.maxX + pad;
-  const minZ = a.minZ - pad;
-  const maxZ = a.maxZ + pad;
+  // Collision sits on the inner face of the drawn wall, not its centre line.
+  const inset = 0.175;
+  const minX = a.minX - pad + inset;
+  const maxX = a.maxX + pad - inset;
+  const minZ = a.minZ - pad + inset;
+  const maxZ = a.maxZ + pad - inset;
+  const wall = TEST_AREA.wall;
   const segments = [
     { ax: minX, az: minZ, bx: maxX, bz: minZ },
     { ax: maxX, az: minZ, bx: maxX, bz: maxZ },
     { ax: maxX, az: maxZ, bx: minX, bz: maxZ },
     { ax: minX, az: maxZ, bx: minX, bz: minZ },
-    TEST_AREA.wall,
+    // Wound so the playable side is south of the wall.
+    { ax: wall.bx, az: wall.bz - inset, bx: wall.ax, bz: wall.az - inset },
   ];
   const circles = [];
   for (let i = 0; i < 6; i++) {

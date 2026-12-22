@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CONFIG } from "../sim/config.ts";
 import { TEST_AREA, testWorld } from "../sim/track.ts";
 import type { VehicleState } from "../sim/vehicle.ts";
 
@@ -53,12 +54,16 @@ export function createGreyboxScene() {
 
   const world = testWorld();
   const wallMat = new THREE.MeshLambertMaterial({ color: 0xb85c38 });
+  const halfWall = CONFIG.wallThickness / 2;
   for (const segment of world.segments) {
     const dx = segment.bx - segment.ax;
     const dz = segment.bz - segment.az;
-    const len = Math.hypot(dx, dz);
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.1, len), wallMat);
-    wall.position.set((segment.ax + segment.bx) / 2, 0.55, (segment.az + segment.bz) / 2);
+    const len = Math.hypot(dx, dz) || 1;
+    // Segment is the inner face. Shift the box outward so that face stays put.
+    const ox = (dz / len) * halfWall;
+    const oz = (-dx / len) * halfWall;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(CONFIG.wallThickness, 1.1, len), wallMat);
+    wall.position.set((segment.ax + segment.bx) / 2 + ox, 0.55, (segment.az + segment.bz) / 2 + oz);
     wall.rotation.y = Math.atan2(dx, dz);
     scene.add(wall);
   }

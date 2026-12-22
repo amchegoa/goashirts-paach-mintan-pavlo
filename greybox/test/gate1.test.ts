@@ -41,6 +41,10 @@ test("braking distance and no reverse", () => {
 });
 
 test("grip limits lateral acceleration", () => {
+  const open: SimWorld = {
+    surfaceAt: () => ({ name: "asphalt", mu: CONFIG.asphaltMu, dragScale: 1 }),
+    colliders: { segments: [], circles: [] },
+  };
   const state = createVehicle(0, 0, 0);
   state.vz = 16;
   let peak = 0;
@@ -48,7 +52,7 @@ test("grip limits lateral acceleration", () => {
   for (let i = 0; i < 240; i++) {
     const vx = state.vx;
     const vz = state.vz;
-    simulate(state, { steer: 1, throttle: 0.2, brake: 0 }, world, DT);
+    simulate(state, { steer: 1, throttle: 0.2, brake: 0 }, open, DT);
     const ax = (state.vx - vx) / DT;
     const az = (state.vz - vz) / DT;
     peak = Math.max(peak, Math.hypot(ax, az));
@@ -82,8 +86,88 @@ test("collision sweep does not tunnel a wall", () => {
     simulate(state, { steer: 0, throttle: 0, brake: 0 }, world, DT);
     maxZ = Math.max(maxZ, state.z);
   }
-  assert.ok(maxZ < 40 - CONFIG.capsuleRadius + 0.08, `tunnelled to z=${maxZ}`);
-  assert.ok(state.contact || state.z < 40, "expected wall contact");
+  const nose = maxZ + CONFIG.proxyFront;
+  const innerFace = 40 - CONFIG.wallThickness / 2;
+  assert.ok(nose < innerFace + 0.06, `nose tunnelled to z=${nose}, face ${innerFace}`);
+  assert.ok(state.contact || state.z < innerFace, "expected wall contact");
+});
+
+test("drawn proxy fits inside the collision capsule", () => {
+  const reach = CONFIG.capsuleHalfLength + CONFIG.capsuleRadius;
+  assert.ok(reach + 1e-6 >= CONFIG.proxyFront, `front ${CONFIG.proxyFront} exceeds ${reach}`);
+  assert.ok(reach + 1e-6 >= CONFIG.proxyRear, `rear ${CONFIG.proxyRear} exceeds ${reach}`);
+  assert.ok(CONFIG.capsuleRadius + 1e-6 >= CONFIG.proxyHalfWidth, "proxy wider than capsule");
+  const corner = Math.hypot(CONFIG.proxyHalfWidth, CONFIG.proxyFront - CONFIG.capsuleHalfLength);
+  assert.ok(corner > CONFIG.capsuleRadius, "corner sample is unnecessary");
+});
+
+test("steering input maps monotonically to turn radius", () => {
+  const open: SimWorld = {
+    surfaceAt: () => ({ name: "asphalt", mu: CONFIG.asphaltMu, dragScale: 1 }),
+    colliders: { segments: [], circles: [] },
+  };
+  const radiusAt = (steer: number, target: number) => {
+    const state = createVehicle(0, 0, 0);
+    const radii: number[] = [];
+    for (let i = 0; i < 120 * 7; i++) {
+      const speed = speedOf(state);
+      simulate(
+        state,
+        { steer, throttle: speed < target - 0.15 ? 1 : speed < target ? 0.25 : 0, brake: speed > target + 0.25 ? 0.15 : 0 },
+        open,
+        DT,
+      );
+      if (i > 120 * 7 - 180) {
+        radii.push(speedOf(state) / Math.max(1e-4, Math.abs(state.yawRate)));
+      }
+    }
+    return radii.reduce((a, b) => a + b, 0) / radii.length;
+  };
+  for (const speed of [6, 12, 18]) {
+    const quarter = radiusAt(0.25, speed);
+    const half = radiusAt(0.5, speed);
+    const full = radiusAt(1, speed);
+    assert.ok(full < half - 0.4, `speed ${speed}: full ${full} not tighter than half ${half}`);
+    assert.ok(half < quarter - 0.4, `speed ${speed}: half ${half} not tighter than quarter ${quarter}`);
+  }
+});
+
+function brakeInTurn(open: SimWorld) {
+  const state = createVehicle(0, 0, 0);
+  state.vz = 14;
+  for (let i = 0; i < 90; i++) simulate(state, { steer: 0.7, throttle: 0.45, brake: 0 }, open, DT);
+  let peak = 0;
+  for (let i = 0; i < 70; i++) {
+    simulate(state, { steer: 0.7, throttle: 0, brake: 1 }, open, DT);
+    peak = Math.max(peak, Math.abs(state.alphaR));
+  }
+  return { state, peak };
+}
+
+test("brake-in-turn slide recovers with countersteer", () => {
+  const open: SimWorld = {
+    surfaceAt: () => ({ name: "asphalt", mu: CONFIG.asphaltMu, dragScale: 1 }),
+    colliders: { segments: [], circles: [] },
+  };
+  const held = brakeInTurn(open);
+  assert.ok(held.peak > 0.2, `slide did not develop, peak ${held.peak}`);
+  assert.ok(held.peak < 1.0, `slide ran away to ${held.peak} rad`);
+  for (let i = 0; i < 90; i++) simulate(held.state, { steer: 0.7, throttle: 1, brake: 0 }, open, DT);
+  assert.ok(Math.abs(held.state.alphaR) > 0.4, `holding steer recovered the slide, slip ${held.state.alphaR}`);
+
+  const caught = brakeInTurn(open);
+  let recoveredAt = -1;
+  for (let i = 0; i < 120; i++) {
+    const slip = Math.atan2(caught.state.v, Math.max(caught.state.u, 1));
+    const settled = Math.abs(caught.state.alphaR) < 0.12 && Math.abs(caught.state.v) < 1.2;
+    simulate(caught.state, { steer: settled ? 0 : slip >= 0 ? 1 : -1, throttle: 1, brake: 0 }, open, DT);
+    if (recoveredAt < 0 && Math.abs(caught.state.alphaR) < 0.12 && Math.abs(caught.state.v) < 1.2) {
+      recoveredAt = (i + 1) * DT;
+    }
+  }
+  assert.ok(recoveredAt > 0 && recoveredAt <= 0.75, `recovery time ${recoveredAt}`);
+  for (let i = 0; i < 48; i++) simulate(caught.state, { steer: 0, throttle: 1, brake: 0 }, open, DT);
+  assert.ok(Math.abs(caught.state.alphaR) < 0.12, `slide returned after release, slip ${caught.state.alphaR}`);
 });
 
 test("off-track recovery without snapping", () => {
