@@ -1,0 +1,250 @@
+import { CONFIG, DT } from "./config.ts";
+import { resolveContact, sweepCircleWorld, type Hit, type StaticWorld } from "./collision.ts";
+import type { SurfaceQuery } from "./surfaces.ts";
+
+export type VehicleInput = {
+  steer: number;
+  throttle: number;
+  brake: number;
+};
+
+export type VehicleState = {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+  yawRate: number;
+  steer: number;
+  u: number;
+  v: number;
+  alphaF: number;
+  alphaR: number;
+  gripF: number;
+  gripR: number;
+  mu: number;
+  surface: string;
+  lean: number;
+  rearDrop: number;
+  longAccel: number;
+  contact: boolean;
+  contactNx: number;
+  contactNz: number;
+};
+
+export type SimWorld = {
+  surfaceAt: SurfaceQuery;
+  colliders: StaticWorld;
+};
+
+export function createVehicle(x = -18, z = 0, yaw = 0): VehicleState {
+  return {
+    x,
+    z,
+    vx: 0,
+    vz: 0,
+    yaw,
+    yawRate: 0,
+    steer: 0,
+    u: 0,
+    v: 0,
+    alphaF: 0,
+    alphaR: 0,
+    gripF: 0,
+    gripR: 0,
+    mu: CONFIG.asphaltMu,
+    surface: "asphalt",
+    lean: 0,
+    rearDrop: 0,
+    longAccel: 0,
+    contact: false,
+    contactNx: 0,
+    contactNz: 0,
+  };
+}
+
+export function cloneVehicle(state: VehicleState): VehicleState {
+  return { ...state };
+}
+
+function clamp(v: number, a: number, b: number) {
+  return Math.max(a, Math.min(b, v));
+}
+
+function damp(current: number, target: number, rate: number, dt: number) {
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
+function maxSteer(speed: number) {
+  const t = clamp(speed / CONFIG.topSpeed, 0, 1);
+  return CONFIG.maxSteerLow + (CONFIG.maxSteerHigh - CONFIG.maxSteerLow) * t;
+}
+
+function limitGrip(fx: number, fy: number, limit: number): [number, number, number] {
+  const mag = Math.hypot(fx, fy);
+  if (mag <= limit || mag < 1e-8) return [fx, fy, mag / Math.max(limit, 1e-6)];
+  const s = limit / mag;
+  return [fx * s, fy * s, 1];
+}
+
+function forward(yaw: number) {
+  return { x: Math.sin(yaw), z: Math.cos(yaw) };
+}
+
+function right(yaw: number) {
+  return { x: Math.cos(yaw), z: -Math.sin(yaw) };
+}
+
+export function simulate(state: VehicleState, input: VehicleInput, world: SimWorld, dt = DT) {
+  const speed = Math.hypot(state.vx, state.vz);
+  const steerCmd = clamp(input.steer, -1, 1);
+  let steerTarget = steerCmd * maxSteer(speed);
+
+  const surface = world.surfaceAt(state.x, state.z);
+  state.surface = surface.name;
+  state.mu = surface.mu;
+
+  const f = forward(state.yaw);
+  const r = right(state.yaw);
+  let u = state.vx * f.x + state.vz * f.z;
+  let v = state.vx * r.x + state.vz * r.z;
+
+  const alphaRPreview = Math.atan2(v - CONFIG.lr * state.yawRate, Math.max(u, 1));
+  if (Math.abs(alphaRPreview) > 0.08) {
+    steerTarget += clamp(-alphaRPreview * CONFIG.counterAssist * 4, -CONFIG.counterAssist, CONFIG.counterAssist);
+  }
+  state.steer = damp(state.steer, steerTarget, CONFIG.steerDamp, dt);
+
+  const throttle = clamp(input.throttle, 0, 1);
+  const brake = clamp(input.brake, 0, 1);
+  const engine = throttle * CONFIG.engineForce * clamp(1 - Math.max(u, 0) / CONFIG.topSpeed, 0, 1);
+  const drag = CONFIG.drag * surface.dragScale * u * Math.abs(u) + CONFIG.rolling * Math.sign(u || 0);
+  let brakeForce = brake * CONFIG.brakeForce;
+  if (u <= 0.05) brakeForce = 0;
+  let fx = engine - drag - brakeForce;
+  if (u < 0.4 && brake > 0) fx = Math.min(fx, 0);
+
+  const slideTarget = brake > 0.25 && Math.abs(steerCmd) > 0.28 && u > 6 ? CONFIG.rearSlideDrop : 0;
+  state.rearDrop = damp(state.rearDrop, slideTarget, slideTarget > state.rearDrop ? 8 : 3.2, dt);
+
+  const transfer = (CONFIG.mass * state.longAccel * CONFIG.cgHeight) / CONFIG.wheelbase;
+  const loadF = clamp(CONFIG.staticFrontLoad - transfer, CONFIG.minLoad, CONFIG.maxLoad);
+  const loadR = clamp(CONFIG.mass * CONFIG.gravity - loadF, CONFIG.minLoad, CONFIG.maxLoad);
+
+  const alphaF = Math.atan2(v + CONFIG.lf * state.yawRate, Math.max(u, 1)) - state.steer;
+  const alphaR = Math.atan2(v - CONFIG.lr * state.yawRate, Math.max(u, 1));
+  let fyF = -CONFIG.corneringFront * alphaF;
+  let fyR = -CONFIG.corneringRear * alphaR;
+  const muF = surface.mu;
+  const muR = surface.mu * (1 - state.rearDrop);
+  const limitedF = limitGrip(fx * 0.35, fyF, muF * loadF);
+  const limitedR = limitGrip(fx * 0.65, fyR, muR * loadR);
+  const fxF = limitedF[0];
+  fyF = limitedF[1];
+  const fxR = limitedR[0];
+  fyR = limitedR[1];
+
+  const cos = Math.cos(state.steer);
+  const sin = Math.sin(state.steer);
+  const frontLong = fxF * cos - fyF * sin;
+  const frontLat = fxF * sin + fyF * cos;
+
+  const forceLong = frontLong + fxR;
+  const forceLat = frontLat + fyR;
+  const ax = f.x * forceLong + r.x * forceLat;
+  const az = f.z * forceLong + r.z * forceLat;
+  state.vx += (ax / CONFIG.mass) * dt;
+  state.vz += (az / CONFIG.mass) * dt;
+
+  let yawRate = state.yawRate + ((CONFIG.lf * frontLat - CONFIG.lr * fyR) / CONFIG.inertia) * dt;
+  yawRate *= Math.exp(-CONFIG.yawDamp * dt * (speed < CONFIG.walkSpeed ? 1.6 : 0.35));
+
+  u = state.vx * f.x + state.vz * f.z;
+  const kin = (u * Math.tan(state.steer)) / CONFIG.wheelbase;
+  const blend = clamp((Math.abs(u) - 1.1) / (CONFIG.walkSpeed - 1.1), 0, 1);
+  yawRate = kin * (1 - blend) + yawRate * blend;
+  if (u < 0.15 && brake > 0) {
+    state.vx = 0;
+    state.vz = 0;
+    yawRate = 0;
+    u = 0;
+  }
+  state.yawRate = yawRate;
+  state.yaw += state.yawRate * dt;
+
+  // Recompute local speed after the yaw update for the no-reverse clamp.
+  const f2 = forward(state.yaw);
+  const r2 = right(state.yaw);
+  u = state.vx * f2.x + state.vz * f2.z;
+  v = state.vx * r2.x + state.vz * r2.z;
+  if (u < 0) {
+    state.vx -= f2.x * u;
+    state.vz -= f2.z * u;
+    u = 0;
+  }
+
+  state.longAccel = forceLong / CONFIG.mass;
+  const latAccel = forceLat / CONFIG.mass;
+  const leanTarget = clamp(Math.atan2(latAccel, CONFIG.gravity), -0.65, 0.65);
+  state.lean = damp(state.lean, leanTarget, 9, dt);
+
+  state.contact = false;
+  state.contactNx = 0;
+  state.contactNz = 0;
+  sweepAndResolve(state, world.colliders, dt);
+
+  state.u = state.vx * Math.sin(state.yaw) + state.vz * Math.cos(state.yaw);
+  state.v = state.vx * Math.cos(state.yaw) + state.vz * -Math.sin(state.yaw);
+  state.alphaF = alphaF;
+  state.alphaR = alphaR;
+  state.gripF = limitedF[2];
+  state.gripR = limitedR[2];
+
+  if (!Number.isFinite(state.x + state.z + state.vx + state.vz + state.yaw + state.yawRate + state.steer)) {
+    throw new Error("non-finite vehicle state");
+  }
+}
+
+function sweepAndResolve(state: VehicleState, colliders: StaticWorld, dt: number) {
+  let remaining = dt;
+  for (let iter = 0; iter < 4 && remaining > 1e-5; iter++) {
+    const dx = state.vx * remaining;
+    const dz = state.vz * remaining;
+    const hit = sweepCircleWorld(state.x, state.z, dx, dz, CONFIG.capsuleRadius, colliders);
+    if (!hit) {
+      state.x += dx;
+      state.z += dz;
+      return;
+    }
+    const t = clamp(hit.t, 0, 1);
+    state.x += dx * t + hit.nx * CONFIG.separation;
+    state.z += dz * t + hit.nz * CONFIG.separation;
+    const resolved = resolveContact(state.vx, state.vz, hit, state.yawRate, state.x, state.z);
+    state.vx = resolved.vx;
+    state.vz = resolved.vz;
+    state.yawRate = resolved.yawRate;
+    state.contact = true;
+    state.contactNx = hit.nx;
+    state.contactNz = hit.nz;
+    remaining *= 1 - t;
+    if (t <= 1e-4) {
+      // Already touching. Separate and spend the rest of the step sliding.
+      state.x += hit.nx * CONFIG.separation;
+      state.z += hit.nz * CONFIG.separation;
+      const vn = state.vx * hit.nx + state.vz * hit.nz;
+      if (vn < 0) {
+        state.vx -= vn * hit.nx;
+        state.vz -= vn * hit.nz;
+      }
+      state.x += state.vx * remaining;
+      state.z += state.vz * remaining;
+      return;
+    }
+  }
+}
+
+export function speedOf(state: VehicleState) {
+  return Math.hypot(state.vx, state.vz);
+}
+
+export type { Hit };

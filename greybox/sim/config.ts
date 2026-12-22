@@ -1,0 +1,37 @@
+/** Versioned physics seeds from the engineering brief. Not validated scooter specs. */
+export const PHYSICS_VERSION = "ggp-greybox-1";
+export const DT = 1 / 120;
+
+export const CONFIG = {
+  mass: 180,
+  wheelbase: 1.3,
+  lf: 0.58,
+  lr: 0.72,
+  inertia: 68,
+  cgHeight: 0.52,
+  gravity: 9.81,
+  topSpeed: 22,
+  maxSteerLow: (30 * Math.PI) / 180,
+  maxSteerHigh: (10 * Math.PI) / 180,
+  steerDamp: 12,
+  corneringFront: 9800,
+  corneringRear: 11200,
+  engineForce: 2280,
+  brakeForce: 2650,
+  drag: 0.34,
+  rolling: 38,
+  staticFrontLoad: 180 * 9.81 * (0.72 / 1.3),
+  minLoad: 280,
+  maxLoad: 1500,
+  walkSpeed: 4.2,
+  yawDamp: 1.8,
+  counterAssist: 0.045,
+  rearSlideDrop: 0.36,
+  capsuleRadius: 0.38,
+  restitution: 0.1,
+  wallFriction: 0.28,
+  separation: 0.004,
+  asphaltMu: 1.08,
+  grassMu: 0.52,
+  sandMu: 0.46,
+} as const;
