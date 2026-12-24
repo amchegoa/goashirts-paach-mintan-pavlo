@@ -1,4 +1,5 @@
 import type { VehicleInput } from "../sim/vehicle.ts";
+import { approachSteer, mapPlayerSteer } from "./steer.ts";
 
 export class GreyboxInput {
   steer = 0;
@@ -20,20 +21,21 @@ export class GreyboxInput {
   bindButton(id: string, on: (down: boolean) => void) {
     const el = document.querySelector<HTMLElement>(id);
     if (!el) return;
-    const down = (event: Event) => {
+    const down = (event: PointerEvent) => {
       event.preventDefault();
+      el.setPointerCapture(event.pointerId);
       el.classList.add("on");
       on(true);
     };
-    const up = (event: Event) => {
+    const up = (event: PointerEvent) => {
       event.preventDefault();
+      if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
       el.classList.remove("on");
       on(false);
     };
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
-    el.addEventListener("pointerleave", up);
   }
 
   bind() {
@@ -48,14 +50,18 @@ export class GreyboxInput {
     });
   }
 
-  sample(): VehicleInput {
+  sample(dt = 1 / 60): VehicleInput {
     const left = this.keys.has("ArrowLeft") || this.keys.has("KeyA");
     const right = this.keys.has("ArrowRight") || this.keys.has("KeyD");
-    const keySteer = (right ? 1 : 0) - (left ? 1 : 0);
-    this.steer = keySteer !== 0 ? keySteer : this.touchSteer;
+    const keySteer = mapPlayerSteer(left, right);
+    // Touch buttons keep their screen labels: left button is screen-left.
+    const touch = this.touchSteer === 0 ? 0 : mapPlayerSteer(this.touchSteer < 0, this.touchSteer > 0);
+    const target = keySteer !== 0 ? keySteer : touch;
+    this.steer = approachSteer(this.steer, target, dt);
     const keyBrake = this.keys.has("ArrowDown") || this.keys.has("KeyS") || this.keys.has("Space");
     this.brake = keyBrake ? 1 : this.touchBrake;
     const keyThrottle = this.keys.has("ArrowUp") || this.keys.has("KeyW");
+    // Brake owns the longitudinal input, including reverse, so throttle assist cannot fight it.
     this.throttle = this.brake > 0 ? 0 : this.assist || keyThrottle ? 1 : 0;
     return { steer: this.steer, throttle: this.throttle, brake: this.brake };
   }

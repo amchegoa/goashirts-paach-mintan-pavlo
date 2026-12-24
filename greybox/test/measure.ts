@@ -13,9 +13,10 @@ function brakeFrom(speed: number) {
   state.vz = speed;
   const z0 = state.z;
   let t = 0;
-  while (speedOf(state) > 0.3 && t < 6) {
+  while (t < 6) {
     simulate(state, { steer: 0, throttle: 0, brake: 1 }, world, DT);
     t += DT;
+    if (speedOf(state) <= 0.3 || state.u <= 0.3) break;
   }
   return { speed, distance: state.z - z0, time: t, endSpeed: speedOf(state) };
 }

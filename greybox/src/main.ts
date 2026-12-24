@@ -53,7 +53,7 @@ function frame() {
   if (hidden) return;
   const dt = timer.getDelta();
   if (input.wantsReset()) reset();
-  const steps = advanceClock(clockState, dt, input.sample(), world);
+  const steps = advanceClock(clockState, dt, input.sample(dt), world);
   const view = interpolate(clockState);
   syncScooter(scooter, view);
   if (vehicle.contact) {
@@ -102,6 +102,10 @@ window.__greybox = () => ({
   z: vehicle.z,
   yaw: vehicle.yaw,
   speed: Math.hypot(vehicle.vx, vehicle.vz),
+  u: vehicle.u,
+  v: vehicle.v,
+  steer: vehicle.steer,
+  lean: vehicle.lean,
   slipF: vehicle.alphaF,
   slipR: vehicle.alphaR,
   yawRate: vehicle.yawRate,

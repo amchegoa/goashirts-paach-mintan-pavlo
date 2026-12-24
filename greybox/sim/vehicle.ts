@@ -105,10 +105,15 @@ function right(yaw: number) {
   return { x: Math.cos(yaw), z: -Math.sin(yaw) };
 }
 
+/** Longitudinal speed floor for slip. Absolute value keeps reverse slip angles small. */
+function slipSpeed(u: number) {
+  return Math.max(Math.abs(u), 1);
+}
+
 export function simulate(state: VehicleState, input: VehicleInput, world: SimWorld, dt = DT) {
   const speed = Math.hypot(state.vx, state.vz);
   const steerCmd = clamp(input.steer, -1, 1);
-  const slipHint = Math.atan2(state.v, Math.max(state.u, 1));
+  const slipHint = Math.atan2(state.v, slipSpeed(state.u));
   const counteringNow = Math.abs(slipHint) > 0.1 && steerCmd * slipHint > 0.05;
   // Extra lock is only for catching a slide. Opening it while the player is still
   // steering into a braked turn drove the rear past the angle the wheel could catch.
@@ -126,9 +131,10 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   let u = state.vx * f.x + state.vz * f.z;
   let v = state.vx * r.x + state.vz * r.z;
 
-  const alphaRPreview = Math.atan2(v - CONFIG.lr * state.yawRate, Math.max(u, 1));
-  if (Math.abs(alphaRPreview) > 0.08 && !catchSlide) {
-    steerTarget += clamp(-alphaRPreview * CONFIG.counterAssist * 4, -CONFIG.counterAssist, CONFIG.counterAssist);
+  const alphaRPreview = Math.atan2(v - CONFIG.lr * state.yawRate, slipSpeed(u));
+  const assistFade = clamp((Math.abs(alphaRPreview) - 0.04) / 0.1, 0, 1);
+  if (assistFade > 0 && !catchSlide && u > 1) {
+    steerTarget += assistFade * clamp(-alphaRPreview * CONFIG.counterAssist * 4, -CONFIG.counterAssist, CONFIG.counterAssist);
   }
   const reversing = state.steer * steerTarget < 0 || Math.abs(steerTarget) + 0.02 < Math.abs(state.steer);
   state.steer = damp(state.steer, steerTarget, reversing ? CONFIG.steerReverseDamp : CONFIG.steerDamp, dt);
@@ -137,15 +143,26 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
     state.steer = clamp(state.steer, -cap, cap);
   }
 
-  const throttle = clamp(input.throttle, 0, 1);
   const brake = clamp(input.brake, 0, 1);
-  const engine = throttle * CONFIG.engineForce * clamp(1 - Math.max(u, 0) / CONFIG.engineTaperSpeed, 0, 1);
+  // Holding brake owns the drivetrain. Throttle assist must not push through a reverse.
+  const throttle = brake > 0 ? 0 : clamp(input.throttle, 0, 1);
+  let engine = throttle * CONFIG.engineForce * clamp(1 - Math.max(u, 0) / CONFIG.engineTaperSpeed, 0, 1);
+  const touch = sweepProxyWorld(state.x, state.z, state.yaw, 0, 0, world.colliders);
+  if (touch && speed < 3.2 && engine > 0) {
+    const headingInto = f.x * touch.nx + f.z * touch.nz;
+    if (headingInto < -0.12) engine *= clamp((headingInto + 0.92) / 0.8, 0, 1);
+  }
   const governor = u > CONFIG.topSpeed ? (u - CONFIG.topSpeed) * 900 : 0;
   const drag = CONFIG.drag * surface.dragScale * u * Math.abs(u) + CONFIG.rolling * Math.sign(u || 0);
-  let brakeForce = brake * CONFIG.brakeForce;
-  if (u <= 0.05) brakeForce = 0;
-  let fx = engine - drag - brakeForce - governor;
-  if (u < 0.4 && brake > 0) fx = Math.min(fx, 0);
+  let fx: number;
+  if (brake > 0 && u <= CONFIG.reverseEngageSpeed) {
+    const target = -CONFIG.reverseSpeed * brake;
+    fx = clamp((target - u) * CONFIG.reverseForce, -CONFIG.reverseForce, CONFIG.brakeForce) - drag;
+  } else {
+    const brakeForce = brake * CONFIG.brakeForce;
+    fx = engine - drag - brakeForce - governor;
+    if (u < 0.4 && brake > 0) fx = Math.min(fx, 0);
+  }
 
   const slideTarget = brake > 0.25 && Math.abs(steerCmd) > 0.28 && u > 6 ? CONFIG.rearSlideDrop : 0;
   const countering = Math.abs(slipHint) > 0.1 && steerCmd * slipHint > 0.05;
@@ -155,8 +172,8 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   const loadF = clamp(CONFIG.staticFrontLoad - transfer, CONFIG.minLoad, CONFIG.maxLoad);
   const loadR = clamp(CONFIG.mass * CONFIG.gravity - loadF, CONFIG.minLoad, CONFIG.maxLoad);
 
-  const alphaF = Math.atan2(v + CONFIG.lf * state.yawRate, Math.max(u, 1)) - state.steer;
-  const alphaR = Math.atan2(v - CONFIG.lr * state.yawRate, Math.max(u, 1));
+  const alphaF = Math.atan2(v + CONFIG.lf * state.yawRate, slipSpeed(u)) - state.steer;
+  const alphaR = Math.atan2(v - CONFIG.lr * state.yawRate, slipSpeed(u));
   let fyF = -CONFIG.corneringFront * alphaF;
   let fyR = -CONFIG.corneringRear * alphaR;
   const muF = surface.mu;
@@ -192,24 +209,30 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   const kin = (u * Math.tan(state.steer)) / CONFIG.wheelbase;
   const blend = clamp((Math.abs(u) - 1.1) / (CONFIG.walkSpeed - 1.1), 0, 1);
   yawRate = kin * (1 - blend) + yawRate * blend;
-  if (u < 0.15 && brake > 0) {
-    state.vx = 0;
-    state.vz = 0;
-    yawRate = 0;
-    u = 0;
+  // At a crawl, including against a wall, steering still yaws the scooter so it can turn away.
+  const crawl = clamp((1.5 - Math.abs(u)) / 1.5, 0, 1);
+  if (crawl > 0 && Math.abs(state.steer) > 0.01) {
+    const dir = u < -0.25 ? -1 : 1;
+    const pivot = dir * state.steer * CONFIG.lowSpeedYaw;
+    yawRate = yawRate * (1 - 0.72 * crawl) + pivot * 0.72 * crawl;
+  }
+  if (brake < 0.05 && throttle < 0.05 && Math.abs(u) < 0.12 && Math.abs(v) < 0.12 && !touch) {
+    state.vx *= 0.82;
+    state.vz *= 0.82;
+    yawRate *= 0.82;
   }
   state.yawRate = yawRate;
   state.yaw += state.yawRate * dt;
 
-  // Recompute local speed after the yaw update for the no-reverse clamp.
   const f2 = forward(state.yaw);
   const r2 = right(state.yaw);
   u = state.vx * f2.x + state.vz * f2.z;
   v = state.vx * r2.x + state.vz * r2.z;
-  if (u < 0) {
-    state.vx -= f2.x * u;
-    state.vz -= f2.z * u;
-    u = 0;
+  if (u < -CONFIG.reverseSpeed) {
+    const extra = u + CONFIG.reverseSpeed;
+    state.vx -= f2.x * extra;
+    state.vz -= f2.z * extra;
+    u = -CONFIG.reverseSpeed;
   }
 
   state.longAccel = forceLong / CONFIG.mass;

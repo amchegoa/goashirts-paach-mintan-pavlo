@@ -1,5 +1,5 @@
 /** Versioned physics seeds from the engineering brief. Not validated scooter specs. */
-export const PHYSICS_VERSION = "ggp-greybox-2";
+export const PHYSICS_VERSION = "ggp-greybox-3";
 export const DT = 1 / 120;
 
 export const CONFIG = {
@@ -16,8 +16,8 @@ export const CONFIG = {
   maxSteerHigh: (10 * Math.PI) / 180,
   steerGripMargin: 1.18,
   slideSteerLimit: (55 * Math.PI) / 180,
-  steerDamp: 12,
-  steerReverseDamp: 22,
+  steerDamp: 11,
+  steerReverseDamp: 14,
   corneringFront: 14600,
   corneringRear: 15800,
   engineForce: 2280,
@@ -30,6 +30,10 @@ export const CONFIG = {
   walkSpeed: 4.2,
   yawDamp: 1.8,
   counterAssist: 0.08,
+  reverseSpeed: 3.2,
+  reverseForce: 980,
+  reverseEngageSpeed: 0.35,
+  lowSpeedYaw: 1.85,
   rearSlideDrop: 0.16,
   rearLatFloor: 0.62,
   capsuleRadius: 0.36,
@@ -39,8 +43,8 @@ export const CONFIG = {
   proxyHalfWidth: 0.34,
   wallThickness: 0.35,
   restitution: 0.1,
-  wallFriction: 0.28,
-  separation: 0.004,
+  wallFriction: 0.22,
+  separation: 0.012,
   asphaltMu: 1.08,
   grassMu: 0.52,
   sandMu: 0.46,

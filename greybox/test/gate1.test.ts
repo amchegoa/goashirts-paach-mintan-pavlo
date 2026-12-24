@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { approachSteer, mapPlayerSteer, screenOffset } from "../input/steer.ts";
 import { CONFIG, DT, PHYSICS_VERSION } from "../sim/config.ts";
 import { sweepCircleSegment } from "../sim/collision.ts";
 import { advanceClock, createClock } from "../sim/loop.ts";
@@ -25,19 +26,127 @@ test("steering symmetry", () => {
   assert.ok(Math.abs(left.x + right.x) < 1e-6, `x ${left.x} ${right.x}`);
   assert.ok(Math.abs(left.z - right.z) < 1e-6, `z ${left.z} ${right.z}`);
   assert.ok(Math.abs(left.yaw + right.yaw) < 1e-6, `yaw ${left.yaw} ${right.yaw}`);
-  assert.ok(right.yaw > 0.05, "positive steer turns right");
+  assert.ok(right.yaw > 0.05, "positive simulation steer increases yaw");
 });
 
-test("braking distance and no reverse", () => {
+test("right input turns toward the right of the chase camera", () => {
+  const drive = (left: boolean, right: boolean) => {
+    const state = createVehicle(0, 0, 0);
+    state.vz = 10;
+    const steer = mapPlayerSteer(left, right);
+    run(state, { steer, throttle: 0.5, brake: 0 }, 0.9);
+    const noseX = state.x + Math.sin(state.yaw) * 2;
+    const noseZ = state.z + Math.cos(state.yaw) * 2;
+    return { state, screen: screenOffset(noseX, noseZ, 0), steer };
+  };
+  const right = drive(false, true);
+  const left = drive(true, false);
+  assert.ok(right.steer < 0, "right input maps to the screen-right steer sign");
+  assert.ok(left.steer > 0, "left input maps to the screen-left steer sign");
+  assert.ok(right.screen > 0.6, `right input went screen ${right.screen}`);
+  assert.ok(left.screen < -0.6, `left input went screen ${left.screen}`);
+  assert.ok(right.state.steer < 0, "handlebar steer follows the right turn");
+  assert.ok(left.state.steer > 0, "handlebar steer follows the left turn");
+  assert.ok(Math.abs(right.screen + left.screen) < 0.05, "screen turns are symmetric");
+});
+
+test("steering command builds and returns without snapping", () => {
+  let cmd = 0;
+  const rise: number[] = [];
+  for (let i = 0; i < 18; i++) {
+    cmd = approachSteer(cmd, -1, DT);
+    rise.push(cmd);
+  }
+  assert.ok(rise[0] > -0.2 && rise[0] < 0, `first step snapped to ${rise[0]}`);
+  assert.ok(cmd === -1, `did not reach full lock, ${cmd}`);
+  for (let i = 1; i < rise.length; i++) assert.ok(rise[i] <= rise[i - 1] + 1e-9);
+  const fall: number[] = [];
+  for (let i = 0; i < 18; i++) {
+    cmd = approachSteer(cmd, 0, DT);
+    fall.push(cmd);
+  }
+  assert.ok(fall[0] < -0.7, `release snapped to ${fall[0]}`);
+  assert.equal(cmd, 0);
+
+  const state = createVehicle(0, 0, 0);
+  state.vz = 12;
+  let prev = 0;
+  for (let i = 0; i < 90; i++) {
+    simulate(state, { steer: -1, throttle: 0.4, brake: 0 }, world, DT);
+    if (i > 8) assert.ok(state.yawRate <= prev + 0.08, `yaw rate jumped ${prev} -> ${state.yawRate}`);
+    prev = state.yawRate;
+  }
+  for (let i = 0; i < 60; i++) simulate(state, { steer: 0, throttle: 0.4, brake: 0 }, world, DT);
+  assert.ok(Math.abs(state.steer) < 0.02, `steer did not return, ${state.steer}`);
+  assert.ok(Math.abs(state.yawRate) < 0.08, `yaw rate did not settle, ${state.yawRate}`);
+});
+
+test("braking distance, then reverse from a stop", () => {
   const state = createVehicle(-18, 0, 0);
   state.vz = 15;
+  state.u = 15;
   const z0 = state.z;
-  run(state, { steer: 0, throttle: 0, brake: 1 }, 3);
+  let t = 0;
+  while (t < 4) {
+    simulate(state, { steer: 0, throttle: 0, brake: 1 }, world, DT);
+    t += DT;
+    if (speedOf(state) <= 0.3 || state.u <= 0.3) break;
+  }
   const distance = state.z - z0;
-  assert.ok(speedOf(state) < 0.35, `speed ${speedOf(state)}`);
-  assert.ok(state.u >= -1e-6, `reversed to ${state.u}`);
+  assert.ok(state.u < 0.35, `did not stop, u ${state.u}`);
   assert.ok(distance > 4 && distance < 28, `braking distance ${distance}`);
+  const stoppedZ = state.z;
+  run(state, { steer: 0, throttle: 1, brake: 1 }, 1.1);
+  assert.ok(state.u < -1.5, `held brake did not reverse, u ${state.u}`);
+  assert.ok(state.z < stoppedZ - 1.2, `reverse travel ${stoppedZ - state.z}`);
+  assert.ok(state.u > -CONFIG.reverseSpeed - 0.05, `reverse faster than cap, u ${state.u}`);
+  run(state, { steer: 0, throttle: 1, brake: 0 }, 1.2);
+  assert.ok(state.u > 1.5, `release did not return to forward drive, u ${state.u}`);
   console.log(`braking distance from 15 m/s: ${distance.toFixed(2)} m`);
+});
+
+function hitWall(x: number, z: number, yaw: number, speed: number) {
+  const state = createVehicle(x, z, yaw);
+  state.vx = Math.sin(yaw) * speed;
+  state.vz = Math.cos(yaw) * speed;
+  let hit = false;
+  for (let i = 0; i < 360; i++) {
+    simulate(state, { steer: 0, throttle: 1, brake: 0 }, world, DT);
+    if (state.contact) hit = true;
+    if (hit && i > 30 && speedOf(state) < 1.2) break;
+  }
+  assert.ok(hit, "expected a wall hit");
+  return state;
+}
+
+function noseGap(state: { z: number; yaw: number }) {
+  const face = 40 - CONFIG.wallThickness / 2;
+  return face - (state.z + Math.cos(state.yaw) * CONFIG.proxyFront);
+}
+
+test("wall contact can be escaped by steering or reverse", () => {
+  const cases = [
+    { name: "nose", x: 24, z: 34, yaw: 0, speed: 12, steer: mapPlayerSteer(false, true) },
+    { name: "angled", x: 22, z: 34, yaw: 0.7, speed: 12, steer: 1 },
+    { name: "graze", x: 20, z: 36, yaw: 1.15, speed: 10, steer: 1 },
+  ];
+  for (const item of cases) {
+    const steered = hitWall(item.x, item.z, item.yaw, item.speed);
+    const startGap = noseGap(steered);
+    run(steered, { steer: item.steer, throttle: 1, brake: 0 }, 2);
+    assert.ok(Number.isFinite(steered.x + steered.z + steered.yaw), `${item.name} steer went non-finite`);
+    assert.ok(noseGap(steered) > -0.05, `${item.name} steer pushed through the wall, gap ${noseGap(steered)}`);
+    assert.ok(
+      speedOf(steered) > 2 && (noseGap(steered) > startGap + 0.15 || Math.abs(steered.yaw) > 0.7),
+      `${item.name} steer stayed pinned, speed ${speedOf(steered)} gap ${noseGap(steered)} yaw ${steered.yaw}`,
+    );
+
+    const backed = hitWall(item.x, item.z, item.yaw, item.speed);
+    run(backed, { steer: 0, throttle: 1, brake: 1 }, 1.6);
+    assert.ok(backed.u < -1, `${item.name} reverse failed, u ${backed.u}`);
+    assert.ok(noseGap(backed) > 1.1, `${item.name} reverse did not leave the wall, gap ${noseGap(backed)}`);
+    assert.ok(noseGap(backed) > -0.05, `${item.name} reverse tunnelled, gap ${noseGap(backed)}`);
+  }
 });
 
 test("grip limits lateral acceleration", () => {

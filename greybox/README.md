@@ -14,7 +14,8 @@ Open `http://127.0.0.1:4180/` in a landscape viewport.
 
 - Keyboard: A/D or arrows steer, S / down / space brake, W / up throttle, R reset, T toggles throttle assist
 - Touch: left and right steer, dedicated brake
-- Throttle assist starts on
+- Right steer turns toward the right of the screen. Hold brake or S after stopping to reverse. Release to drive forward again.
+- Throttle assist starts on, and it stays off while brake is held
 
 ## Tests
 
@@ -26,5 +27,7 @@ node --experimental-strip-types greybox/test/measure.ts
 The debug overlay shows speed, slip angles, yaw rate, grip, contact normal, and frame time.
 
 Steering input maps to turn radius across the input range. A brake-in-turn slide is caught by countersteer, then releasing the steer. Holding the original steer keeps the slide. Catching a slide can use more steering lock than the normal speed-sensitive limit.
+
+This gate lets a held brake reverse the scooter after it stops. That overrides the brief line that braking must not reverse the vehicle.
 
 Do not deploy this folder over `main` or `gh-pages`.
