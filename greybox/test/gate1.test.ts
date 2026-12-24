@@ -252,30 +252,47 @@ function brakeInTurn(open: SimWorld) {
   return { state, peak };
 }
 
-test("brake-in-turn slide recovers with countersteer", () => {
+test("braking while steering slows the scooter without spinning it", () => {
   const open: SimWorld = {
     surfaceAt: () => ({ name: "asphalt", mu: CONFIG.asphaltMu, dragScale: 1 }),
     colliders: { segments: [], circles: [] },
   };
-  const held = brakeInTurn(open);
-  assert.ok(held.peak > 0.2, `slide did not develop, peak ${held.peak}`);
-  assert.ok(held.peak < 1.0, `slide ran away to ${held.peak} rad`);
-  for (let i = 0; i < 90; i++) simulate(held.state, { steer: 0.7, throttle: 1, brake: 0 }, open, DT);
-  assert.ok(Math.abs(held.state.alphaR) > 0.4, `holding steer recovered the slide, slip ${held.state.alphaR}`);
-
-  const caught = brakeInTurn(open);
-  let recoveredAt = -1;
-  for (let i = 0; i < 120; i++) {
-    const slip = Math.atan2(caught.state.v, Math.max(caught.state.u, 1));
-    const settled = Math.abs(caught.state.alphaR) < 0.12 && Math.abs(caught.state.v) < 1.2;
-    simulate(caught.state, { steer: settled ? 0 : slip >= 0 ? 1 : -1, throttle: 1, brake: 0 }, open, DT);
-    if (recoveredAt < 0 && Math.abs(caught.state.alphaR) < 0.12 && Math.abs(caught.state.v) < 1.2) {
-      recoveredAt = (i + 1) * DT;
+  const measure = (steer: number, speed: number) => {
+    const state = createVehicle(0, 0, 0);
+    state.vz = speed;
+    state.u = speed;
+    let peakSlip = 0;
+    let yawTravel = 0;
+    let prevYaw = state.yaw;
+    const start = speedOf(state);
+    for (let i = 0; i < Math.round(0.9 / DT); i++) {
+      simulate(state, { steer, throttle: 0, brake: 1 }, open, DT);
+      peakSlip = Math.max(peakSlip, Math.abs(state.alphaF), Math.abs(state.alphaR), Math.abs(Math.atan2(state.v, Math.max(Math.abs(state.u), 1))));
+      let dy = state.yaw - prevYaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      yawTravel += Math.abs(dy);
+      prevYaw = state.yaw;
     }
+    return { state, peakSlip, yawTravel, start, end: speedOf(state) };
+  };
+
+  const straight = measure(0, 18);
+  assert.ok(straight.end < straight.start - 4, `straight brake did not slow, ${straight.end}`);
+  assert.ok(straight.yawTravel < 4 * Math.PI / 180, `straight brake yawed ${straight.yawTravel}`);
+  assert.ok(straight.peakSlip < 6 * Math.PI / 180, `straight brake slip ${straight.peakSlip}`);
+
+  for (const steer of [0.85, -0.85]) {
+    const turned = measure(steer, 18);
+    console.log(
+      `brake steer ${steer}: slip ${(turned.peakSlip * 180 / Math.PI).toFixed(1)} deg, yaw ${(turned.yawTravel * 180 / Math.PI).toFixed(1)} deg, speed ${turned.start.toFixed(2)} -> ${turned.end.toFixed(2)}`,
+    );
+    assert.ok(turned.end < turned.start - 3, `brake in turn did not slow, ${turned.end}`);
+    assert.ok(turned.peakSlip < 18 * Math.PI / 180, `brake in turn slip ${turned.peakSlip}`);
+    assert.ok(turned.yawTravel < 55 * Math.PI / 180, `brake in turn spun ${turned.yawTravel}`);
+    assert.ok(turned.yawTravel > 4 * Math.PI / 180, `brake in turn did not keep steering, ${turned.yawTravel}`);
+    assert.ok(Math.sign(turned.state.yaw) === Math.sign(steer) || Math.abs(turned.state.yaw) < 0.02, "turn went the wrong way");
   }
-  assert.ok(recoveredAt > 0 && recoveredAt <= 0.75, `recovery time ${recoveredAt}`);
-  for (let i = 0; i < 48; i++) simulate(caught.state, { steer: 0, throttle: 1, brake: 0 }, open, DT);
-  assert.ok(Math.abs(caught.state.alphaR) < 0.12, `slide returned after release, slip ${caught.state.alphaR}`);
 });
 
 test("off-track recovery without snapping", () => {
@@ -405,7 +422,7 @@ test("speed stays up through a steer and drops only while braking", () => {
   });
   for (let i = 0; i < Math.round(6 / DT); i++) simulate(state, drive(false, false, 0), open, DT);
   const held = speedOf(state);
-  assert.ok(held > 16, `automatic speed only reached ${held}`);
+  assert.ok(held > 26, `automatic speed only reached ${held}`);
   let minSteerSpeed = held;
   for (let i = 0; i < Math.round(1.2 / DT); i++) {
     simulate(state, drive(false, true, 0), open, DT);
@@ -415,7 +432,7 @@ test("speed stays up through a steer and drops only while braking", () => {
     simulate(state, drive(true, false, 0), open, DT);
     minSteerSpeed = Math.min(minSteerSpeed, speedOf(state));
   }
-  assert.ok(minSteerSpeed > 14, `steering dropped speed to ${minSteerSpeed}`);
+  assert.ok(minSteerSpeed > 22, `steering dropped speed to ${minSteerSpeed}`);
   assert.ok(minSteerSpeed > CONFIG.assistCruise + 4, `steering fell back toward cruise, ${minSteerSpeed}`);
   const beforeBrake = speedOf(state);
   for (let i = 0; i < Math.round(0.6 / DT); i++) simulate(state, drive(false, true, 1), open, DT);
@@ -425,7 +442,7 @@ test("speed stays up through a steer and drops only while braking", () => {
   const recovered = speedOf(state);
   console.log(`auto speed ${held.toFixed(2)} m/s, steer min ${minSteerSpeed.toFixed(2)}, brake ${braked.toFixed(2)}, recovered ${recovered.toFixed(2)}`);
   assert.ok(recovered > braked + 3, `speed did not return after brake release, ${recovered}`);
-  assert.ok(recovered > 14, `released brake settled at ${recovered}`);
+  assert.ok(recovered > 22, `released brake settled at ${recovered}`);
 });
 
 test("delayed phone driver weaves the slalom", () => {

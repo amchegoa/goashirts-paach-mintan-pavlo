@@ -165,4 +165,5 @@ export function createGhostScooter(source: THREE.Group) {
 
 export function placeOnCircuit(root: THREE.Group, state: VehicleState) {
   root.position.y = circuitHeightAt(state.x, state.z);
+  root.visible = true;
 }

@@ -43,8 +43,8 @@ html, body {
 
 #help {
   position: absolute;
-  top: auto;
-  bottom: 108px;
+  top: 118px;
+  bottom: auto;
   left: 50%;
   right: auto;
   transform: translateX(-50%);
@@ -54,6 +54,7 @@ html, body {
   color: #f4f0e6;
   font-size: 11px;
   text-align: center;
+  pointer-events: none;
 }
 
 #controls button {
@@ -99,5 +100,5 @@ html, body {
 @media (max-height: 430px) {
   #controls #left, #controls #right { width: 84px; height: 84px; font-size: 18px; }
   #controls #brake { width: 116px; height: 64px; }
-  #help { max-width: min(520px, 58vw); font-size: 10px; bottom: 96px; }
+  #help { max-width: min(520px, 58vw); font-size: 10px; top: 108px; }
 }

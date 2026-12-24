@@ -38,6 +38,7 @@ const camera = createGreyboxCamera(window.innerWidth / window.innerHeight);
 const timer = new THREE.Clock();
 const race = createRace();
 let hidden = false;
+let snapCamera = true;
 let contactHold = 0;
 let heldNx = 0;
 let heldNz = 0;
@@ -91,6 +92,7 @@ function reset() {
   resetRace(race);
   lapSamples = [];
   sampleTick = 0;
+  snapCamera = true;
 }
 
 window.addEventListener("resize", () => {
@@ -147,7 +149,8 @@ function frame() {
     ? { ...vehicle, contact: true, contactNx: heldNx, contactNz: heldNz }
     : vehicle;
   if (vectors) syncVectors(vectors.velocity, vectors.heading, vectors.normal, shown);
-  followCamera(camera, view, dt, gate1 ? 0 : circuitHeightAt(view.x, view.z));
+  followCamera(camera, view, dt, gate1 ? 0 : circuitHeightAt(view.x, view.z), !gate1, snapCamera);
+  snapCamera = false;
   telemetry.mark(steps);
   renderHud(shown, telemetry, input.assist);
   if (!gate1) renderTiming(race, CHECKPOINTS.length, bestSamples.length > 0);
@@ -180,6 +183,7 @@ if (qa) {
 
 window.__greybox = () => ({
   x: vehicle.x,
+  y: gate1 ? 0 : circuitHeightAt(vehicle.x, vehicle.z),
   z: vehicle.z,
   yaw: vehicle.yaw,
   speed: Math.hypot(vehicle.vx, vehicle.vz),

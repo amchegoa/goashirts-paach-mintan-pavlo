@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CHECKPOINTS, CIRCUIT, CIRCUIT_LENGTH, CIRCUIT_SAMPLES, circuitStart, circuitSurfaceAt, circuitWorldQuery } from "../sim/circuit.ts";
+import { chaseGoal } from "../render/camera.ts";
+import { CHECKPOINTS, CIRCUIT, CIRCUIT_LENGTH, CIRCUIT_SAMPLES, circuitHeightAt, circuitStart, circuitSurfaceAt, circuitWorldQuery } from "../sim/circuit.ts";
+import { createVehicle } from "../sim/vehicle.ts";
 import { CONFIG } from "../sim/config.ts";
 import { createRace, crossesGate, resetRace, stepRace } from "../sim/race.ts";
 import { driveLap } from "./lap.ts";
@@ -125,11 +127,46 @@ test("road and barrier edges stay clear of the tightest bend", () => {
   assert.equal(CHECKPOINTS.length, 10);
 });
 
-test("test driver completes a timed lap inside the gate window", () => {
+test("scooter height follows the bridge, banks, and runoff", () => {
+  let checked = 0;
+  for (const sample of CIRCUIT_SAMPLES) {
+    if (!sample.bridge && Math.abs(sample.bank) < 0.04 && sample.height < 0.2) continue;
+    for (const lateral of [0, CIRCUIT.roadHalf, -CIRCUIT.roadHalf, 9, -9, CIRCUIT.barrier - 0.4, -(CIRCUIT.barrier - 0.4)]) {
+      const x = sample.x + sample.nx * lateral;
+      const z = sample.z + sample.nz * lateral;
+      const mesh = sample.height + lateral * Math.sin(sample.bank);
+      const height = circuitHeightAt(x, z);
+      assert.ok(Math.abs(height - mesh) < 0.08, `height ${height} != mesh ${mesh} at s ${sample.s} lat ${lateral}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 40, `visibility samples ${checked}`);
+});
+
+test("chase camera keeps the scooter above the road and in front of the camera", () => {
+  for (const sample of CIRCUIT_SAMPLES.filter((_, index) => index % 8 === 0)) {
+    for (const lateral of [0, 8, -8]) {
+      const state = createVehicle(sample.x + sample.nx * lateral, sample.z + sample.nz * lateral, Math.atan2(sample.tx, sample.tz));
+      const height = circuitHeightAt(state.x, state.z);
+      const goal = chaseGoal(state, height, true);
+      const cameraRoad = circuitHeightAt(goal.x, goal.z);
+      assert.ok(goal.y > cameraRoad + 1.6, `camera y ${goal.y} sank toward road ${cameraRoad} at s ${sample.s}`);
+      assert.ok(goal.y > height + 1.6, `camera y ${goal.y} is not above scooter ${height}`);
+      const dx = state.x - goal.x;
+      const dz = state.z - goal.z;
+      const ahead = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
+      assert.ok(ahead > 1.5, `scooter is not in front of the camera, ahead ${ahead} at s ${sample.s}`);
+      const frame = circuitWorldQuery();
+      assert.ok(frame.surfaceAt);
+    }
+  }
+});
+
+test("test driver completes a timed lap", () => {
   const result = driveLap();
-  console.log(`circuit lap ${result.lapTime}s length ${result.length}m checkpoints ${result.checkpoints} contacts ${result.contacts}`);
+  console.log(`circuit lap ${result.lapTime}s length ${result.length}m checkpoints ${result.checkpoints} contacts ${result.contacts} top ${CONFIG.topSpeed}`);
   assert.equal(result.finished, true);
-  assert.ok(result.lapTime != null && result.lapTime >= 45 && result.lapTime <= 75, `lap time ${result.lapTime}`);
+  assert.ok(result.lapTime != null && result.lapTime >= 32 && result.lapTime <= 75, `lap time ${result.lapTime}`);
   assert.equal(result.contacts, 0);
   assert.equal(result.checkpoints, gates.length);
   const open = driveLap({ useBrake: false });

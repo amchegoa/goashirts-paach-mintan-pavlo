@@ -168,9 +168,10 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
     if (u < 0.4 && brake > 0) fx = Math.min(fx, 0);
   }
 
-  const slideTarget = brake > 0.25 && Math.abs(steerCmd) > 0.28 && u > 6 ? CONFIG.rearSlideDrop : 0;
+  // Braking used to cut rear grip in a turn. That spun the scooter instead of slowing it.
+  const slideTarget = 0;
   const countering = Math.abs(slipHint) > 0.1 && steerCmd * slipHint > 0.05;
-  state.rearDrop = damp(state.rearDrop, countering ? 0 : slideTarget, slideTarget > state.rearDrop && !countering ? 6 : 7.5, dt);
+  state.rearDrop = damp(state.rearDrop, countering ? 0 : slideTarget, 7.5, dt);
 
   const transfer = (CONFIG.mass * state.longAccel * CONFIG.cgHeight) / CONFIG.wheelbase;
   const loadF = clamp(CONFIG.staticFrontLoad - transfer, CONFIG.minLoad, CONFIG.maxLoad);
@@ -182,8 +183,10 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   let fyR = -CONFIG.corneringRear * alphaR;
   const muF = surface.mu;
   const muR = surface.mu * Math.max(CONFIG.rearLatFloor, 1 - state.rearDrop);
-  const limitedF = limitGrip(fx * 0.35, fyF, muF * loadF);
-  const limitedR = limitGrip(fx * 0.65, fyR, muR * loadR);
+  // Front-biased braking leaves the rear enough grip to keep the steered line.
+  const frontShare = brake > 0.05 ? 0.68 : 0.35;
+  const limitedF = limitGrip(fx * frontShare, fyF, muF * loadF);
+  const limitedR = limitGrip(fx * (1 - frontShare), fyR, muR * loadR);
   const fxF = limitedF[0];
   fyF = limitedF[1];
   const fxR = limitedR[0];
@@ -211,15 +214,27 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   let yawRate = state.yawRate + ((CONFIG.lf * frontLat - CONFIG.lr * fyR) / CONFIG.inertia) * dt;
   yawRate *= Math.exp(-CONFIG.yawDamp * dt * (speed < CONFIG.walkSpeed ? 1.6 : 0.35));
   if (countering && Math.abs(slipHint) > 0.16) yawRate *= Math.exp(-4.2 * dt);
-  // A held brake-in-turn can otherwise yaw the rear past a catchable angle.
   const slideSlip = Math.abs(alphaRPreview);
-  if (brake > 0.2 && slideSlip > 0.38) yawRate *= Math.exp(-(slideSlip - 0.38) * 14 * dt);
-  else if (slideSlip > 0.7) yawRate *= Math.exp(-(slideSlip - 0.7) * 8 * dt);
+  if (slideSlip > 0.7 && brake <= 0.15) yawRate *= Math.exp(-(slideSlip - 0.7) * 8 * dt);
 
   u = state.vx * f.x + state.vz * f.z;
   const kin = (u * Math.tan(state.steer)) / CONFIG.wheelbase;
   const blend = clamp((Math.abs(u) - 1.1) / (CONFIG.walkSpeed - 1.1), 0, 1);
   yawRate = kin * (1 - blend) + yawRate * blend;
+  // Braking keeps the steered yaw and kills sideways slip, so the scooter slows without spinning out.
+  if (brake > 0.15 && u > 2) {
+    const targetYaw = (u * Math.tan(state.steer)) / CONFIG.wheelbase;
+    yawRate += (targetYaw - yawRate) * (1 - Math.exp(-22 * dt));
+    const yawCap = Math.abs(targetYaw) + 0.28;
+    yawRate = clamp(yawRate, -yawCap, yawCap);
+    const fBrake = forward(state.yaw);
+    const rBrake = right(state.yaw);
+    const along = state.vx * fBrake.x + state.vz * fBrake.z;
+    let side = state.vx * rBrake.x + state.vz * rBrake.z;
+    side *= Math.exp(-16 * dt);
+    state.vx = fBrake.x * along + rBrake.x * side;
+    state.vz = fBrake.z * along + rBrake.z * side;
+  }
   // At a crawl, including against a wall, steering still yaws the scooter so it can turn away.
   // Use ground speed, not forward speed. A sideways slide can have u near 0 while still moving,
   // and pivoting on u spun the scooter through the slalom.

@@ -258,7 +258,9 @@ export function circuitBankAt(x: number, z: number) {
 
 export function circuitHeightAt(x: number, z: number) {
   const { sample, lateral } = circuitFrame(x, z);
-  if (Math.abs(lateral) > ROAD_HALF + 1.5) return 0;
+  // The rendered shoulder and bridge deck stay raised out to the barrier.
+  // Dropping to y=0 just past the asphalt sank the scooter through the bridge.
+  if (Math.abs(lateral) > BARRIER + 0.8) return 0;
   return sample.height + lateral * Math.sin(sample.bank);
 }
 
