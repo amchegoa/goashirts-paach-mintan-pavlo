@@ -17,20 +17,20 @@ export function createCircuitScene() {
   scene.add(sun);
 
   const grass = new THREE.Mesh(
-    new THREE.PlaneGeometry(520, 620),
+    new THREE.PlaneGeometry(720, 760),
     new THREE.MeshLambertMaterial({ color: 0x6f7d52 }),
   );
   grass.rotation.x = -Math.PI / 2;
   // Banked edges drop below y=0, so the ground sits under the lowest shoulder.
-  grass.position.set(30, -2.4, 150);
+  grass.position.set(150, -2.4, 140);
   scene.add(grass);
 
   const sand = new THREE.Mesh(
-    new THREE.PlaneGeometry(90, 220),
+    new THREE.PlaneGeometry(90, 340),
     new THREE.MeshLambertMaterial({ color: 0xc2ae86 }),
   );
   sand.rotation.x = -Math.PI / 2;
-  sand.position.set(168, -2.35, 250);
+  sand.position.set(368, -2.35, 270);
   scene.add(sand);
 
   const positions: number[] = [];
@@ -69,7 +69,7 @@ export function createCircuitScene() {
       outerA.y -= 0.03;
       innerB.y -= 0.03;
       outerB.y -= 0.03;
-      const coastalSand = side > 0 && a.x > 70;
+      const coastalSand = a.coastal && side < 0;
       pushQuad(coastalSand ? sandPos : shoulderPos, innerA, outerA, innerB, outerB);
     }
   }

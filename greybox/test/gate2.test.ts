@@ -4,7 +4,7 @@ import { chaseGoal } from "../render/camera.ts";
 import { createBoost, rechargeBoost, resetBoost, stepBoost, tryActivateBoost } from "../sim/boost.ts";
 import { DT } from "../sim/config.ts";
 import { simulate, speedOf } from "../sim/vehicle.ts";
-import { CHECKPOINTS, CIRCUIT, CIRCUIT_LENGTH, CIRCUIT_SAMPLES, circuitHeightAt, circuitStart, circuitSurfaceAt, circuitWorldQuery } from "../sim/circuit.ts";
+import { CHECKPOINTS, CIRCUIT, CIRCUIT_LENGTH, CIRCUIT_SAMPLES, circuitHeightAt, circuitStart, circuitStraights, circuitSurfaceAt, circuitWorldQuery } from "../sim/circuit.ts";
 import { createVehicle } from "../sim/vehicle.ts";
 import { CONFIG } from "../sim/config.ts";
 import { createRace, crossesGate, resetRace, stepRace } from "../sim/race.ts";
@@ -91,11 +91,12 @@ test("off-road grip is lower than the circuit asphalt", () => {
   assert.equal(CONFIG.grassMu, 0.52);
   assert.equal(CONFIG.sandMu, 0.46);
   assert.ok(sample.bankAt);
-  assert.ok(CIRCUIT_LENGTH > 700 && CIRCUIT_LENGTH < 1400, `length ${CIRCUIT_LENGTH}`);
+  assert.ok(CIRCUIT_LENGTH > 1200 && CIRCUIT_LENGTH < 1800, `length ${CIRCUIT_LENGTH}`);
   assert.equal(CIRCUIT.roadHalf > 4, true);
   let sand = false;
   for (const sample of CIRCUIT_SAMPLES) {
-    const surface = circuitSurfaceAt(sample.x + sample.nx * 8, sample.z + sample.nz * 8);
+    const outside = sample.coastal ? -8 : 8;
+    const surface = circuitSurfaceAt(sample.x + sample.nx * outside, sample.z + sample.nz * outside);
     if (surface.name === "sand") {
       sand = true;
       assert.equal(surface.mu, CONFIG.sandMu);
@@ -165,9 +166,18 @@ test("chase camera keeps the scooter above the road and in front of the camera",
   }
 });
 
-test("boost spends one charge, lasts 2.5 seconds, and ignores a second press", () => {
+test("the lap has three long straights for the three boosts", () => {
+  const straights = circuitStraights(180).filter((run) => run.name === "start" || run.name === "back" || run.name === "bridge");
+  assert.equal(straights.length, 3, `straight count ${straights.length}`);
+  for (const straight of straights) {
+    assert.ok(straight.length >= 220, `${straight.name} straight is only ${straight.length.toFixed(1)} m`);
+  }
+  console.log(`straights ${straights.map((run) => `${run.name} ${run.length.toFixed(1)}m`).join(", ")} length ${CIRCUIT_LENGTH.toFixed(1)}m`);
+});
+
+test("boost spends one charge, lasts 1.4 seconds, and ignores a second press", () => {
   assert.equal(CONFIG.boostCharges, 3);
-  assert.equal(CONFIG.boostDuration, 2.5);
+  assert.equal(CONFIG.boostDuration, 1.4);
   const boost = createBoost();
   assert.equal(boost.charges, 3);
   assert.equal(tryActivateBoost(boost), true);
@@ -212,8 +222,8 @@ test("boost raises speed above the normal cap and braking cancels it without a s
     peak = Math.max(peak, speedOf(state));
   }
   console.log(`boost peak ${peak.toFixed(2)} m/s from ${normal.toFixed(2)} m/s`);
-  assert.ok(peak > 38, `boost only reached ${peak}`);
-  assert.ok(peak < 43.5, `boost ran away to ${peak}`);
+  assert.ok(peak > 37, `boost only reached ${peak}`);
+  assert.ok(peak < 39.2, `boost ran away to ${peak}`);
   for (let i = 0; i < Math.round(3 / DT); i++) simulate(state, { steer: 0, throttle: 1, brake: 0, boost: false }, open, DT);
   const settled = speedOf(state);
   assert.ok(settled < CONFIG.topSpeed + 0.8, `speed stayed boosted at ${settled}`);
@@ -246,9 +256,49 @@ test("test driver completes a timed lap", () => {
   const result = driveLap();
   console.log(`circuit lap ${result.lapTime}s length ${result.length}m checkpoints ${result.checkpoints} contacts ${result.contacts} top ${CONFIG.topSpeed}`);
   assert.equal(result.finished, true);
-  assert.ok(result.lapTime != null && result.lapTime >= 32 && result.lapTime <= 75, `lap time ${result.lapTime}`);
+  assert.ok(result.lapTime != null && result.lapTime >= 45 && result.lapTime <= 75, `lap time ${result.lapTime}`);
   assert.equal(result.contacts, 0);
   assert.equal(result.checkpoints, gates.length);
   const open = driveLap({ useBrake: false });
   console.log(`unbraked lap finished ${open.finished} time ${open.lapTime} contacts ${open.contacts} maxOff ${open.maxOff}`);
+});
+
+test("test driver uses all three boosts on the long straights without a wall contact", () => {
+  const result = driveLap({ boostStraights: true });
+  console.log(`boost lap ${result.lapTime}s contacts ${result.contacts} boosts ${result.boostsUsed} peak ${result.peak}`);
+  assert.equal(result.finished, true);
+  assert.equal(result.boostsUsed, 3);
+  assert.equal(result.contacts, 0);
+  assert.ok(result.peak > 37, `boost lap peak ${result.peak}`);
+  assert.ok(result.lapTime != null && result.lapTime >= 45 && result.lapTime <= 75, `boost lap time ${result.lapTime}`);
+});
+
+test("braking while turning stays stable on the redesigned circuit", () => {
+  const world = circuitWorldQuery();
+  const corner = CIRCUIT_SAMPLES.find((sample) => Math.abs(sample.bank) > 0.08 && Math.abs(sample.curvature) > 0.015);
+  assert.ok(corner, "expected a banked tight bend");
+  const state = createVehicle(corner.x, corner.z, Math.atan2(corner.tx, corner.tz));
+  state.vz = Math.cos(state.yaw) * 28;
+  state.vx = Math.sin(state.yaw) * 28;
+  state.u = 28;
+  // Positive curvature turns left, so steer into the bend while braking.
+  const steer = corner.curvature > 0 ? 0.7 : -0.7;
+  let peakSlip = 0;
+  let yawTravel = 0;
+  let prevYaw = state.yaw;
+  let contacts = 0;
+  for (let i = 0; i < Math.round(0.8 / DT); i++) {
+    simulate(state, { steer, throttle: 0, brake: 1 }, world, DT);
+    peakSlip = Math.max(peakSlip, Math.abs(state.alphaF), Math.abs(state.alphaR));
+    let dy = state.yaw - prevYaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    yawTravel += Math.abs(dy);
+    prevYaw = state.yaw;
+    if (state.contact) contacts += 1;
+  }
+  assert.equal(contacts, 0, "brake in the tight bend hit a wall");
+  assert.ok(speedOf(state) < 22, `brake in the bend did not slow, ${speedOf(state)}`);
+  assert.ok(peakSlip < 18 * Math.PI / 180, `circuit brake slip ${peakSlip}`);
+  assert.ok(yawTravel < 70 * Math.PI / 180, `circuit brake spun ${yawTravel}`);
 });
