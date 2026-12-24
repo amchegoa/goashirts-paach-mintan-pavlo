@@ -210,7 +210,10 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   const blend = clamp((Math.abs(u) - 1.1) / (CONFIG.walkSpeed - 1.1), 0, 1);
   yawRate = kin * (1 - blend) + yawRate * blend;
   // At a crawl, including against a wall, steering still yaws the scooter so it can turn away.
-  const crawl = clamp((1.5 - Math.abs(u)) / 1.5, 0, 1);
+  // Use ground speed, not forward speed. A sideways slide can have u near 0 while still moving,
+  // and pivoting on u spun the scooter through the slalom.
+  const crawlSpeed = Math.hypot(state.vx, state.vz);
+  const crawl = clamp((1.5 - crawlSpeed) / 1.5, 0, 1);
   if (crawl > 0 && Math.abs(state.steer) > 0.01) {
     const dir = u < -0.25 ? -1 : 1;
     const pivot = dir * state.steer * CONFIG.lowSpeedYaw;

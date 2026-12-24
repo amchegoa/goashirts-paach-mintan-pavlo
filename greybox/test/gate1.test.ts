@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approachSteer, mapPlayerSteer, screenOffset } from "../input/steer.ts";
+import { createDigitalSteer, mapPlayerSteer, screenOffset, steerFromHold, stepDigitalSteer, stickToSteer } from "../input/steer.ts";
+import { runSlalom } from "./slalom.ts";
 import { CONFIG, DT, PHYSICS_VERSION } from "../sim/config.ts";
 import { sweepCircleSegment } from "../sim/collision.ts";
 import { advanceClock, createClock } from "../sim/loop.ts";
@@ -51,22 +52,19 @@ test("right input turns toward the right of the chase camera", () => {
 });
 
 test("steering command builds and returns without snapping", () => {
-  let cmd = 0;
+  const digital = createDigitalSteer();
   const rise: number[] = [];
-  for (let i = 0; i < 18; i++) {
-    cmd = approachSteer(cmd, -1, DT);
-    rise.push(cmd);
-  }
+  for (let i = 0; i < 8; i++) rise.push(stepDigitalSteer(digital, false, true, DT));
   assert.ok(rise[0] > -0.2 && rise[0] < 0, `first step snapped to ${rise[0]}`);
-  assert.ok(cmd === -1, `did not reach full lock, ${cmd}`);
+  assert.ok(Math.abs(rise[rise.length - 1]) < 0.55, `short hold already at full lock, ${rise[rise.length - 1]}`);
+  assert.ok(steerFromHold(0.08, -1) > -0.45, "a short hold should stay partial");
+  for (let i = 0; i < 50; i++) stepDigitalSteer(digital, false, true, DT);
+  assert.ok(digital.command < -0.95, `held steer did not reach full lock, ${digital.command}`);
   for (let i = 1; i < rise.length; i++) assert.ok(rise[i] <= rise[i - 1] + 1e-9);
   const fall: number[] = [];
-  for (let i = 0; i < 18; i++) {
-    cmd = approachSteer(cmd, 0, DT);
-    fall.push(cmd);
-  }
+  for (let i = 0; i < 18; i++) fall.push(stepDigitalSteer(digital, false, false, DT));
   assert.ok(fall[0] < -0.7, `release snapped to ${fall[0]}`);
-  assert.equal(cmd, 0);
+  assert.equal(digital.command, 0);
 
   const state = createVehicle(0, 0, 0);
   state.vz = 12;
@@ -317,6 +315,43 @@ test("replay versioning", () => {
   assert.ok(Math.abs(played.x - direct.x) < 1e-9);
   assert.ok(Math.abs(played.z - direct.z) < 1e-9);
   assert.throws(() => playbackReplay(initial, { ...replay, version: "old-lane-replay" }, world));
+});
+
+test("stick right turns toward the right of the chase camera", () => {
+  const drive = (axis: number) => {
+    const state = createVehicle(0, 0, 0);
+    state.vz = 10;
+    const steer = stickToSteer(axis);
+    run(state, { steer, throttle: 0.5, brake: 0 }, 0.9);
+    const noseX = state.x + Math.sin(state.yaw) * 2;
+    const noseZ = state.z + Math.cos(state.yaw) * 2;
+    return { screen: screenOffset(noseX, noseZ, 0), steer };
+  };
+  const right = drive(1);
+  const left = drive(-1);
+  const partial = stickToSteer(0.4);
+  assert.ok(right.steer < 0, "stick right maps to the screen-right steer sign");
+  assert.ok(left.steer > 0, "stick left maps to the screen-left steer sign");
+  assert.ok(right.screen > 0.6, `stick right went screen ${right.screen}`);
+  assert.ok(left.screen < -0.6, `stick left went screen ${left.screen}`);
+  assert.ok(Math.abs(partial) > 0.2 && Math.abs(partial) < 0.5, `partial stick was ${partial}`);
+  assert.equal(stickToSteer(0.02), 0);
+});
+
+test("delayed phone driver weaves the slalom", () => {
+  for (const delay of [0.15, 0.2, 0.25]) {
+    const result = runSlalom({ delay });
+    console.log(
+      `slalom delay ${delay.toFixed(2)}: clean ${result.clean}/6 contacts ${result.contacts} stuck ${result.stuck} yaw ${result.yawTravel} margin ${result.margin} minSpeed ${result.minSpeed}`,
+    );
+    assert.equal(result.stuck, false, `delay ${delay} stuck after ${result.stuckTime}s`);
+    assert.equal(result.contacts, 0, `delay ${delay} contacts ${result.contacts}`);
+    assert.equal(result.clean, 6, `delay ${delay} clean ${result.clean}: ${JSON.stringify(result.detail)}`);
+    assert.ok(result.finished, `delay ${delay} did not finish, z ${result.end.z}`);
+    assert.ok(result.yawTravel < 16, `delay ${delay} heading spun through ${result.yawTravel} rad`);
+    assert.ok(result.margin >= 1.05, `delay ${delay} closest cone gap ${result.margin}`);
+    assert.ok(result.minSpeed >= 4.5, `delay ${delay} slowed to ${result.minSpeed}`);
+  }
 });
 
 test("circle and slalom stay finite", () => {

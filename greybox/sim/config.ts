@@ -1,5 +1,5 @@
 /** Versioned physics seeds from the engineering brief. Not validated scooter specs. */
-export const PHYSICS_VERSION = "ggp-greybox-3";
+export const PHYSICS_VERSION = "ggp-greybox-4";
 export const DT = 1 / 120;
 
 export const CONFIG = {
@@ -34,6 +34,7 @@ export const CONFIG = {
   reverseForce: 980,
   reverseEngageSpeed: 0.35,
   lowSpeedYaw: 1.85,
+  assistCruise: 6.2,
   rearSlideDrop: 0.16,
   rearLatFloor: 0.62,
   capsuleRadius: 0.36,

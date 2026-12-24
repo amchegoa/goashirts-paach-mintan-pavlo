@@ -47,8 +47,36 @@ html, body {
   font: 700 16px/1 sans-serif;
 }
 
-#left, #right { width: 72px; }
-#left { left: 16px; }
-#right { right: 16px; }
-#brake { left: 50%; transform: translateX(-50%); width: 140px; }
+#stick {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: rgba(244, 240, 230, 0.28);
+  border: 2px solid rgba(244, 240, 230, 0.8);
+  touch-action: none;
+}
+
+#knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: #f4f0e6;
+  pointer-events: none;
+}
+
+#stick.on { background: rgba(244, 240, 230, 0.42); }
+
+#brake { right: 16px; width: 140px; }
 #controls button.on { filter: brightness(0.9); }
+
+@media (max-height: 430px) {
+  #stick { width: 112px; height: 112px; }
+  #help { max-width: 42vw; font-size: 11px; }
+}

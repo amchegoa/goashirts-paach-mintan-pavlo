@@ -9,11 +9,10 @@
   <body>
     <canvas id="view"></canvas>
     <pre id="debug"></pre>
-    <div id="help">goashirts Gate 1 greybox · A/D steer · hold S to brake, then reverse · R reset · T throttle assist</div>
+    <div id="help">goashirts Gate 1 greybox · drag the stick to steer · hold BRAKE or S to stop, then reverse · R reset · T throttle assist</div>
     <div id="controls">
-      <button id="left" type="button">◀</button>
+      <div id="stick" aria-label="steer"><div id="knob"></div></div>
       <button id="brake" type="button">BRAKE</button>
-      <button id="right" type="button">▶</button>
     </div>
     <script type="module" src="./src/main.ts"></script>
   </body>
