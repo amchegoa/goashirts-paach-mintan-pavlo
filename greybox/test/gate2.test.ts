@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chaseGoal } from "../render/camera.ts";
+import { createBoost, rechargeBoost, resetBoost, stepBoost, tryActivateBoost } from "../sim/boost.ts";
+import { DT } from "../sim/config.ts";
+import { simulate, speedOf } from "../sim/vehicle.ts";
 import { CHECKPOINTS, CIRCUIT, CIRCUIT_LENGTH, CIRCUIT_SAMPLES, circuitHeightAt, circuitStart, circuitSurfaceAt, circuitWorldQuery } from "../sim/circuit.ts";
 import { createVehicle } from "../sim/vehicle.ts";
 import { CONFIG } from "../sim/config.ts";
@@ -160,6 +163,83 @@ test("chase camera keeps the scooter above the road and in front of the camera",
       assert.ok(frame.surfaceAt);
     }
   }
+});
+
+test("boost spends one charge, lasts 2.5 seconds, and ignores a second press", () => {
+  assert.equal(CONFIG.boostCharges, 3);
+  assert.equal(CONFIG.boostDuration, 2.5);
+  const boost = createBoost();
+  assert.equal(boost.charges, 3);
+  assert.equal(tryActivateBoost(boost), true);
+  assert.equal(boost.charges, 2);
+  assert.equal(boost.active, true);
+  assert.equal(tryActivateBoost(boost), false);
+  assert.equal(boost.charges, 2, "a press during an active boost spent another charge");
+  let activeTime = 0;
+  while (boost.active && activeTime < 4) {
+    stepBoost(boost, DT, 0);
+    activeTime += DT;
+  }
+  assert.ok(Math.abs(activeTime - CONFIG.boostDuration) < DT * 1.5, `boost lasted ${activeTime}`);
+  assert.equal(boost.active, false);
+  assert.equal(boost.charges, 2);
+
+  boost.charges = 0;
+  assert.equal(tryActivateBoost(boost), false);
+  assert.equal(boost.charges, 0);
+  assert.equal(boost.active, false);
+
+  resetBoost(boost);
+  assert.equal(boost.charges, 3);
+  tryActivateBoost(boost);
+  rechargeBoost(boost);
+  assert.equal(boost.charges, 3);
+  assert.equal(boost.active, true, "lap recharge cancelled a burst already running");
+});
+
+test("boost raises speed above the normal cap and braking cancels it without a spin", () => {
+  const open = {
+    surfaceAt: () => ({ name: "asphalt", mu: CONFIG.asphaltMu, dragScale: 1 }),
+    colliders: { segments: [], circles: [] },
+  };
+  const state = createVehicle(0, 0, 0);
+  for (let i = 0; i < Math.round(8 / DT); i++) simulate(state, { steer: 0, throttle: 1, brake: 0 }, open, DT);
+  const normal = speedOf(state);
+  assert.ok(normal > 28 && normal < CONFIG.topSpeed + 0.6, `normal speed ${normal}`);
+  let peak = normal;
+  for (let i = 0; i < Math.round(CONFIG.boostDuration / DT); i++) {
+    simulate(state, { steer: 0, throttle: 1, brake: 0, boost: true }, open, DT);
+    peak = Math.max(peak, speedOf(state));
+  }
+  console.log(`boost peak ${peak.toFixed(2)} m/s from ${normal.toFixed(2)} m/s`);
+  assert.ok(peak > 38, `boost only reached ${peak}`);
+  assert.ok(peak < 43.5, `boost ran away to ${peak}`);
+  for (let i = 0; i < Math.round(3 / DT); i++) simulate(state, { steer: 0, throttle: 1, brake: 0, boost: false }, open, DT);
+  const settled = speedOf(state);
+  assert.ok(settled < CONFIG.topSpeed + 0.8, `speed stayed boosted at ${settled}`);
+
+  const turning = createVehicle(0, 0, 0);
+  turning.vz = 36;
+  turning.u = 36;
+  const boost = createBoost();
+  tryActivateBoost(boost);
+  let peakSlip = 0;
+  let yawTravel = 0;
+  let prevYaw = turning.yaw;
+  for (let i = 0; i < Math.round(0.8 / DT); i++) {
+    stepBoost(boost, DT, 1);
+    simulate(turning, { steer: 0.8, throttle: 0, brake: 1, boost: boost.active }, open, DT);
+    peakSlip = Math.max(peakSlip, Math.abs(turning.alphaF), Math.abs(turning.alphaR));
+    let dy = turning.yaw - prevYaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    yawTravel += Math.abs(dy);
+    prevYaw = turning.yaw;
+  }
+  assert.equal(boost.active, false, "brake did not cancel boost");
+  assert.ok(speedOf(turning) < 32, `brake during boost did not slow, ${speedOf(turning)}`);
+  assert.ok(peakSlip < 18 * Math.PI / 180, `boost brake slip ${peakSlip}`);
+  assert.ok(yawTravel < 55 * Math.PI / 180, `boost brake spun ${yawTravel}`);
 });
 
 test("test driver completes a timed lap", () => {

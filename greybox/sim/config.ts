@@ -1,5 +1,5 @@
 /** Versioned physics seeds from the engineering brief. Not validated scooter specs. */
-export const PHYSICS_VERSION = "ggp-greybox-7";
+export const PHYSICS_VERSION = "ggp-greybox-8";
 export const DT = 1 / 120;
 
 export const CONFIG = {
@@ -52,4 +52,9 @@ export const CONFIG = {
   asphaltMu: 1.08,
   grassMu: 0.52,
   sandMu: 0.46,
+  boostCharges: 3,
+  boostDuration: 2.5,
+  boostTopSpeed: 41,
+  boostEngineForce: 6400,
+  boostTaperSpeed: 48,
 } as const;

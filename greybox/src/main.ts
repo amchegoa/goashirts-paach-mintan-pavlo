@@ -3,15 +3,16 @@ import { GreyboxInput } from "../input/touch.ts";
 import { createGreyboxCamera, followCamera } from "../render/camera.ts";
 import { createCircuitScene, createGhostScooter, placeOnCircuit } from "../render/circuit.ts";
 import { createGreyboxScene, syncVectors } from "../render/environment.ts";
-import { createScooterProxy, syncScooter } from "../render/scooter.ts";
+import { createScooterProxy, setBoostGlow, syncScooter } from "../render/scooter.ts";
+import { createBoost, rechargeBoost, resetBoost, stepBoost, tryActivateBoost } from "../sim/boost.ts";
 import { CHECKPOINTS, circuitHeightAt, circuitStart, circuitWorldQuery } from "../sim/circuit.ts";
-import { DT } from "../sim/config.ts";
+import { CONFIG, DT } from "../sim/config.ts";
 import { advanceClock, createClock, interpolate } from "../sim/loop.ts";
 import { createRace, ghostAt, resetRace, stepRace, type GhostSample } from "../sim/race.ts";
 import { surfaceAt, testWorld } from "../sim/track.ts";
 import { createVehicle, type SimWorld } from "../sim/vehicle.ts";
 import { FrameTelemetry } from "../telemetry/performance.ts";
-import { renderHud, renderTiming } from "../ui/raceHud.ts";
+import { renderBoost, renderHud, renderTiming } from "../ui/raceHud.ts";
 
 const params = new URLSearchParams(location.search);
 const gate1 = params.get("gate") === "1";
@@ -37,6 +38,7 @@ if (ghostMesh) scene.add(ghostMesh);
 const camera = createGreyboxCamera(window.innerWidth / window.innerHeight);
 const timer = new THREE.Clock();
 const race = createRace();
+const boost = createBoost();
 let hidden = false;
 let snapCamera = true;
 let contactHold = 0;
@@ -45,12 +47,13 @@ let heldNz = 0;
 let lapSamples: GhostSample[] = [];
 let bestSamples: GhostSample[] = loadGhost();
 let sampleTick = 0;
+let pendingBoost = false;
 
 const help = document.querySelector("#help");
 if (help) {
   help.textContent = gate1
-    ? "Gate 1 test area · left and right steer · speed holds by itself · hold BRAKE or S to slow, then reverse · R reset · T automatic speed"
-    : "Gate 2 circuit · left and right steer · speed holds by itself · hold BRAKE or S to slow, then reverse · R reset · T automatic speed";
+    ? "Gate 1 test area · left and right steer · speed holds by itself · BOOST or Shift · hold BRAKE or S to slow, then reverse · R reset · T automatic speed"
+    : "Gate 2 circuit · left and right steer · speed holds by itself · BOOST or Shift · hold BRAKE or S to slow, then reverse · R reset · T automatic speed";
 }
 const timing = document.querySelector<HTMLElement>("#timing");
 if (timing && gate1) timing.hidden = true;
@@ -90,6 +93,8 @@ function reset() {
   clockState.current = vehicle;
   clockState.acc = 0;
   resetRace(race);
+  resetBoost(boost);
+  pendingBoost = false;
   lapSamples = [];
   sampleTick = 0;
   snapCamera = true;
@@ -106,13 +111,18 @@ function frame() {
   if (hidden) return;
   const dt = timer.getDelta();
   if (input.wantsReset()) reset();
-  const steps = advanceClock(clockState, dt, input.sample(dt, Math.hypot(vehicle.vx, vehicle.vz)), world, (previous, current) => {
+  const drive = input.sample(dt, Math.hypot(vehicle.vx, vehicle.vz));
+  if (input.takeBoostPress()) pendingBoost = true;
+  const steps = advanceClock(clockState, dt, drive, world, (previous, current) => {
     if (gate1) return;
+    const runningBefore = race.running;
     const result = stepRace(race, previous.x, previous.z, current.x, current.z, DT, CHECKPOINTS);
+    if (!runningBefore && race.running) rechargeBoost(boost);
     if (race.running && lapSamples.length === 0) {
       lapSamples.push({ t: 0, x: current.x, z: current.z, yaw: current.yaw });
     }
     if (result.lapCompleted && result.lapTime != null) {
+      rechargeBoost(boost);
       // Record the finish pose at the lap time. stepRace has already reset race.time to 0.
       lapSamples.push({ t: result.lapTime, x: current.x, z: current.z, yaw: current.yaw });
       if (race.bestLap === result.lapTime) {
@@ -125,9 +135,17 @@ function frame() {
       sampleTick += 1;
       if (sampleTick % 4 === 0) lapSamples.push({ t: race.time, x: current.x, z: current.z, yaw: current.yaw });
     }
+  }, () => {
+    if (pendingBoost) {
+      if (drive.brake <= 0.15) tryActivateBoost(boost);
+      pendingBoost = false;
+    }
+    stepBoost(boost, DT, drive.brake);
+    return { ...drive, boost: boost.active };
   });
   const view = interpolate(clockState);
   syncScooter(scooter, view);
+  setBoostGlow(scooter, boost.active);
   if (!gate1) placeOnCircuit(scooter, view);
   if (ghostMesh) {
     const ghost = race.running ? ghostAt(bestSamples, race.time) : null;
@@ -151,8 +169,12 @@ function frame() {
   if (vectors) syncVectors(vectors.velocity, vectors.heading, vectors.normal, shown);
   followCamera(camera, view, dt, gate1 ? 0 : circuitHeightAt(view.x, view.z), !gate1, snapCamera);
   snapCamera = false;
+  const fovTarget = boost.active ? 68 : 62;
+  camera.fov += (fovTarget - camera.fov) * (1 - Math.exp(-8 * dt));
+  camera.updateProjectionMatrix();
   telemetry.mark(steps);
-  renderHud(shown, telemetry, input.assist);
+  const boostLine = renderBoost(boost.charges, CONFIG.boostCharges, boost.remaining, boost.active);
+  renderHud(shown, telemetry, input.assist, boostLine);
   if (!gate1) renderTiming(race, CHECKPOINTS.length, bestSamples.length > 0);
   renderer.render(scene, camera);
 }
@@ -212,5 +234,8 @@ window.__greybox = () => ({
   brake: input.brake,
   steerCmd: input.steer,
   touch: input.touchState(),
+  boostCharges: boost.charges,
+  boostActive: boost.active,
+  boostRemaining: boost.remaining,
   frame: telemetry.summary(),
 });

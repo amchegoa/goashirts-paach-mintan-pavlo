@@ -6,6 +6,7 @@ export type VehicleInput = {
   steer: number;
   throttle: number;
   brake: number;
+  boost?: boolean;
 };
 
 export type VehicleState = {
@@ -150,13 +151,17 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   const brake = clamp(input.brake, 0, 1);
   // Holding brake owns the drivetrain. Throttle assist must not push through a reverse.
   const throttle = brake > 0 ? 0 : clamp(input.throttle, 0, 1);
-  let engine = throttle * CONFIG.engineForce * clamp(1 - Math.max(u, 0) / CONFIG.engineTaperSpeed, 0, 1);
+  const boosting = !!input.boost && brake <= 0;
+  const engineForce = boosting ? CONFIG.boostEngineForce : CONFIG.engineForce;
+  const taperSpeed = boosting ? CONFIG.boostTaperSpeed : CONFIG.engineTaperSpeed;
+  const topSpeed = boosting ? CONFIG.boostTopSpeed : CONFIG.topSpeed;
+  let engine = throttle * engineForce * clamp(1 - Math.max(u, 0) / taperSpeed, 0, 1);
   const touch = sweepProxyWorld(state.x, state.z, state.yaw, 0, 0, world.colliders);
   if (touch && speed < 3.2 && engine > 0) {
     const headingInto = f.x * touch.nx + f.z * touch.nz;
     if (headingInto < -0.12) engine *= clamp((headingInto + 0.92) / 0.8, 0, 1);
   }
-  const governor = u > CONFIG.topSpeed ? (u - CONFIG.topSpeed) * 900 : 0;
+  const governor = u > topSpeed ? (u - topSpeed) * 900 : 0;
   const drag = CONFIG.drag * surface.dragScale * u * Math.abs(u) + CONFIG.rolling * Math.sign(u || 0);
   let fx: number;
   if (brake > 0 && u <= CONFIG.reverseEngageSpeed) {

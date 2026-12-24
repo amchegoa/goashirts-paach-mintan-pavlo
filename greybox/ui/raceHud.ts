@@ -1,3 +1,4 @@
+import { CONFIG } from "../sim/config.ts";
 import type { FrameTelemetry } from "../telemetry/performance.ts";
 import type { RaceState } from "../sim/race.ts";
 import type { VehicleState } from "../sim/vehicle.ts";
@@ -23,7 +24,18 @@ export function renderTiming(race: RaceState, checkpointCount: number, ghost: bo
   ].join("\n");
 }
 
-export function renderHud(state: VehicleState, telemetry: FrameTelemetry, assist: boolean) {
+export function renderBoost(charges: number, total: number, remaining: number, active: boolean) {
+  const button = document.querySelector<HTMLElement>("#boost");
+  if (button) {
+    button.textContent = active ? `BOOST ${remaining.toFixed(1)}` : `BOOST ${charges}`;
+    button.classList.toggle("active", active);
+    button.classList.toggle("empty", !active && charges <= 0);
+    button.style.setProperty("--boost-left", active ? String(Math.max(0, remaining) / CONFIG.boostDuration) : "0");
+  }
+  return `BOOST ${charges}/${total}${active ? `  ${remaining.toFixed(1)}s` : ""}`;
+}
+
+export function renderHud(state: VehicleState, telemetry: FrameTelemetry, assist: boolean, boostLine = "") {
   const frame = telemetry.summary();
   const el = document.querySelector("#debug");
   if (!el) return;
@@ -41,5 +53,6 @@ export function renderHud(state: VehicleState, telemetry: FrameTelemetry, assist
       : "contact none",
     `frame ${frame.last.toFixed(1)} ms  med ${frame.median.toFixed(1)}  p95 ${frame.p95.toFixed(1)}`,
     `sim steps ${telemetry.simSteps}  auto speed ${assist ? "on" : "off"}`,
-  ].join("\n");
+    boostLine,
+  ].filter(Boolean).join("\n");
 }

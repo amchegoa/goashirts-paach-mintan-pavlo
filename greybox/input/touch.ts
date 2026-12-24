@@ -1,7 +1,7 @@
 import type { VehicleInput } from "../sim/vehicle.ts";
 import { createDigitalSteer, driveThrottle, stepDigitalSteer } from "./steer.ts";
 
-export type TouchControl = "left" | "right" | "brake";
+export type TouchControl = "left" | "right" | "brake" | "boost";
 
 /**
  * One entry per finger. Releasing or cancelling one pointer must not clear a
@@ -34,6 +34,7 @@ export class GreyboxInput {
   private keys = new Set<string>();
   private pointers = new HeldPointers();
   private resetQueued = false;
+  private boostQueued = false;
   private digital = createDigitalSteer();
   private buttons = new Map<TouchControl, HTMLElement>();
 
@@ -42,6 +43,9 @@ export class GreyboxInput {
       this.keys.add(event.code);
       if (event.code === "KeyR" && !event.repeat) this.resetQueued = true;
       if (event.code === "KeyT") this.assist = !this.assist;
+      if ((event.code === "ShiftLeft" || event.code === "ShiftRight" || event.code === "KeyB") && !event.repeat) {
+        this.boostQueued = true;
+      }
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
     const release = (event: PointerEvent) => this.releasePointer(event.pointerId);
@@ -72,6 +76,7 @@ export class GreyboxInput {
         // Some browsers refuse capture. The window pointerup still releases this finger.
       }
       this.pointers.down(event.pointerId, control);
+      if (control === "boost") this.boostQueued = true;
       this.paint();
     });
     const release = (event: PointerEvent) => {
@@ -88,6 +93,7 @@ export class GreyboxInput {
     this.bindButton("#left", "left");
     this.bindButton("#right", "right");
     this.bindButton("#brake", "brake");
+    this.bindButton("#boost", "boost");
   }
 
   touchState() {
@@ -95,7 +101,14 @@ export class GreyboxInput {
       left: this.pointers.isDown("left"),
       right: this.pointers.isDown("right"),
       brake: this.pointers.isDown("brake"),
+      boost: this.pointers.isDown("boost"),
     };
+  }
+
+  takeBoostPress() {
+    const queued = this.boostQueued;
+    this.boostQueued = false;
+    return queued;
   }
 
   sample(dt = 1 / 60, _speed = 0): VehicleInput {
