@@ -1,0 +1,96 @@
+import { assistThrottle, createDigitalSteer, stepDigitalSteer } from "../input/steer.ts";
+import { CHECKPOINTS, CIRCUIT_LENGTH, CIRCUIT_SAMPLES, circuitStart, circuitWorldQuery } from "../sim/circuit.ts";
+import { CONFIG, DT } from "../sim/config.ts";
+import { createRace, stepRace } from "../sim/race.ts";
+import { createVehicle, simulate, speedOf } from "../sim/vehicle.ts";
+
+const world = circuitWorldQuery();
+
+function wrap(angle: number) {
+  let value = angle;
+  while (value > Math.PI) value -= Math.PI * 2;
+  while (value < -Math.PI) value += Math.PI * 2;
+  return value;
+}
+
+function nearestIndex(x: number, z: number) {
+  let best = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < CIRCUIT_SAMPLES.length; i++) {
+    const sample = CIRCUIT_SAMPLES[i];
+    const d = (sample.x - x) ** 2 + (sample.z - z) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** Centre-line driver used only to measure a lap. Lap counting still uses ordered gates. */
+export function driveLap({ seconds = 120 } = {}) {
+  const start = circuitStart();
+  const state = createVehicle(start.x, start.z, start.yaw);
+  const race = createRace();
+  const digital = createDigitalSteer();
+  let prevX = state.x;
+  let prevZ = state.z;
+  let t = 0;
+  let lapTime: number | null = null;
+  let maxOff = 0;
+  let contacts = 0;
+  let wasContact = false;
+  const surfaces = new Set<string>();
+
+  while (t < seconds) {
+    const index = nearestIndex(state.x, state.z);
+    const speed = speedOf(state);
+    const lookAhead = Math.max(8, Math.min(18, Math.round(6 + speed * 0.45)));
+    const look = CIRCUIT_SAMPLES[(index + lookAhead) % CIRCUIT_SAMPLES.length];
+    const err = wrap(Math.atan2(look.x - state.x, look.z - state.z) - state.yaw);
+    const demand = Math.max(-1, Math.min(1, -(2.6 * err - 0.45 * state.yawRate)));
+    const left = demand < -0.1;
+    const right = demand > 0.1;
+    const steer = stepDigitalSteer(digital, left, right, DT);
+    let cornerSpeed = CONFIG.topSpeed;
+    for (let ahead = 4; ahead <= 48; ahead++) {
+      const curvature = Math.abs(CIRCUIT_SAMPLES[(index + ahead) % CIRCUIT_SAMPLES.length].curvature);
+      if (curvature < 0.008) continue;
+      const radius = 1 / curvature;
+      cornerSpeed = Math.min(cornerSpeed, Math.sqrt(0.46 * CONFIG.asphaltMu * CONFIG.gravity * radius));
+    }
+    const sample = CIRCUIT_SAMPLES[index];
+    const lateral = (state.x - sample.x) * sample.nx + (state.z - sample.z) * sample.nz;
+    if (Math.abs(err) > 0.22 || Math.abs(lateral) > 2.4) cornerSpeed = Math.min(cornerSpeed, 13.5);
+    const brake = speed > cornerSpeed + 0.4 ? 0.78 : 0;
+    const throttle = brake > 0 ? 0 : speed > cornerSpeed ? Math.min(assistThrottle(speed), 0.28) : 1;
+    simulate(state, { steer, throttle, brake }, world, DT);
+    const result = stepRace(race, prevX, prevZ, state.x, state.z, DT, CHECKPOINTS);
+    prevX = state.x;
+    prevZ = state.z;
+    t += DT;
+    surfaces.add(state.surface);
+    const after = CIRCUIT_SAMPLES[nearestIndex(state.x, state.z)];
+    maxOff = Math.max(maxOff, Math.hypot(state.x - after.x, state.z - after.z));
+    if (state.contact && !wasContact) contacts += 1;
+    wasContact = state.contact;
+    if (result.lapCompleted) {
+      lapTime = result.lapTime;
+      break;
+    }
+  }
+
+  return {
+    lapTime: lapTime == null ? null : +lapTime.toFixed(3),
+    finished: lapTime != null,
+    length: +CIRCUIT_LENGTH.toFixed(1),
+    checkpoints: CHECKPOINTS.length,
+    contacts,
+    maxOff: +maxOff.toFixed(2),
+    endSpeed: +speedOf(state).toFixed(2),
+    surfaces: [...surfaces],
+    time: +t.toFixed(2),
+  };
+}
+
+if (process.argv[1]?.endsWith("lap.ts")) console.log(JSON.stringify(driveLap()));

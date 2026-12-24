@@ -17,12 +17,14 @@ export function advanceClock(
   frameDelta: number,
   input: VehicleInput,
   world: SimWorld,
+  onStep?: (previous: VehicleState, current: VehicleState) => void,
 ): number {
   clock.acc += Math.min(Math.max(frameDelta, 0), 0.1);
   let steps = 0;
   while (clock.acc >= DT && steps < 12) {
     clock.previous = cloneVehicle(clock.current);
     simulate(clock.current, input, world, DT);
+    onStep?.(clock.previous, clock.current);
     clock.acc -= DT;
     steps++;
   }

@@ -1,5 +1,27 @@
 import type { FrameTelemetry } from "../telemetry/performance.ts";
+import type { RaceState } from "../sim/race.ts";
 import type { VehicleState } from "../sim/vehicle.ts";
+
+export function formatLapTime(seconds: number | null) {
+  if (seconds == null) return "--:--.---";
+  const clamped = Math.max(0, seconds);
+  const minutes = Math.floor(clamped / 60);
+  const rest = clamped - minutes * 60;
+  return `${minutes}:${rest.toFixed(3).padStart(6, "0")}`;
+}
+
+export function renderTiming(race: RaceState, checkpointCount: number, ghost: boolean) {
+  const el = document.querySelector("#timing");
+  if (!el) return;
+  el.textContent = [
+    `lap ${race.lap + (race.running ? 1 : 0)}`,
+    `time ${formatLapTime(race.running ? race.time : 0)}`,
+    `last ${formatLapTime(race.lastLap)}`,
+    `best ${formatLapTime(race.bestLap)}`,
+    race.running ? `checkpoint ${race.next}/${checkpointCount}` : "checkpoint start",
+    ghost ? "ghost on" : "ghost --",
+  ].join("\n");
+}
 
 export function renderHud(state: VehicleState, telemetry: FrameTelemetry, assist: boolean) {
   const frame = telemetry.summary();

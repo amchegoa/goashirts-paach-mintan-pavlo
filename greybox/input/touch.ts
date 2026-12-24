@@ -11,11 +11,13 @@ export class GreyboxInput {
   private touchAcc = 0;
   private touchLeft = false;
   private touchRight = false;
+  private resetQueued = false;
   private digital = createDigitalSteer();
 
   constructor() {
     window.addEventListener("keydown", (event) => {
       this.keys.add(event.code);
+      if (event.code === "KeyR" && !event.repeat) this.resetQueued = true;
       if (event.code === "KeyT") this.assist = !this.assist;
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
@@ -73,6 +75,8 @@ export class GreyboxInput {
   }
 
   wantsReset() {
-    return this.keys.has("KeyR");
+    const queued = this.resetQueued;
+    this.resetQueued = false;
+    return queued;
   }
 }

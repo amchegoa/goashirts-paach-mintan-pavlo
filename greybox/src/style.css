@@ -25,15 +25,35 @@ html, body {
   pointer-events: none;
 }
 
-#help {
+#timing {
   position: absolute;
   top: 10px;
-  right: 10px;
-  max-width: 46vw;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
   padding: 8px 10px;
   background: rgba(12, 16, 18, 0.72);
   color: #f4f0e6;
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: pre;
+  pointer-events: none;
+  text-align: center;
+}
+
+#help {
+  position: absolute;
+  top: auto;
+  bottom: 108px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-width: min(540px, 64vw);
+  padding: 6px 10px;
+  background: rgba(12, 16, 18, 0.72);
+  color: #f4f0e6;
+  font-size: 11px;
+  text-align: center;
 }
 
 #controls button {
@@ -79,5 +99,5 @@ html, body {
   #controls #brake, #controls #acc { width: 86px; height: 56px; }
   #controls #brake { left: calc(50% - 94px); }
   #controls #acc { left: calc(50% + 8px); }
-  #help { max-width: 42vw; font-size: 11px; }
+  #help { max-width: min(520px, 58vw); font-size: 10px; bottom: 96px; }
 }

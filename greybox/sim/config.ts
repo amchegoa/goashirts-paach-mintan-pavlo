@@ -1,5 +1,5 @@
 /** Versioned physics seeds from the engineering brief. Not validated scooter specs. */
-export const PHYSICS_VERSION = "ggp-greybox-5";
+export const PHYSICS_VERSION = "ggp-greybox-6";
 export const DT = 1 / 120;
 
 export const CONFIG = {

@@ -1,45 +1,96 @@
 import * as THREE from "three";
 import { GreyboxInput } from "../input/touch.ts";
 import { createGreyboxCamera, followCamera } from "../render/camera.ts";
+import { createCircuitScene, createGhostScooter, placeOnCircuit } from "../render/circuit.ts";
 import { createGreyboxScene, syncVectors } from "../render/environment.ts";
 import { createScooterProxy, syncScooter } from "../render/scooter.ts";
+import { CHECKPOINTS, circuitHeightAt, circuitStart, circuitWorldQuery } from "../sim/circuit.ts";
+import { DT } from "../sim/config.ts";
 import { advanceClock, createClock, interpolate } from "../sim/loop.ts";
+import { createRace, ghostAt, resetRace, stepRace, type GhostSample } from "../sim/race.ts";
 import { surfaceAt, testWorld } from "../sim/track.ts";
 import { createVehicle, type SimWorld } from "../sim/vehicle.ts";
 import { FrameTelemetry } from "../telemetry/performance.ts";
-import { renderHud } from "../ui/raceHud.ts";
+import { renderHud, renderTiming } from "../ui/raceHud.ts";
 
+const params = new URLSearchParams(location.search);
+const gate1 = params.get("gate") === "1";
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 
-const world: SimWorld = { surfaceAt, colliders: testWorld() };
-const vehicle = createVehicle(-18, 0, 0);
+const world: SimWorld = gate1 ? { surfaceAt, colliders: testWorld() } : circuitWorldQuery();
+const start = gate1 ? { x: -18, z: 0, yaw: 0 } : circuitStart();
+const vehicle = createVehicle(start.x, start.z, start.yaw);
 const clockState = createClock(vehicle);
 const input = new GreyboxInput();
 input.bind();
 const telemetry = new FrameTelemetry();
-const { scene, velocity, heading, normal } = createGreyboxScene();
+const built = gate1 ? createGreyboxScene() : createCircuitScene();
+const scene = built.scene;
+const vectors = gate1 && "velocity" in built ? built : null;
 const scooter = createScooterProxy();
 scene.add(scooter);
+const ghostMesh = gate1 ? null : createGhostScooter(scooter);
+if (ghostMesh) scene.add(ghostMesh);
 const camera = createGreyboxCamera(window.innerWidth / window.innerHeight);
 const timer = new THREE.Clock();
+const race = createRace();
 let hidden = false;
 let contactHold = 0;
 let heldNx = 0;
 let heldNz = 0;
+let lapSamples: GhostSample[] = [];
+let bestSamples: GhostSample[] = loadGhost();
+let sampleTick = 0;
+
+const help = document.querySelector("#help");
+if (help) {
+  help.textContent = gate1
+    ? "Gate 1 test area · left and right steer · cruise is automatic · hold ACC to go faster · hold BRAKE or S to stop, then reverse · R reset · T throttle assist"
+    : "Gate 2 circuit · left and right steer · cruise is automatic · hold ACC to go faster · hold BRAKE or S to stop, then reverse · R reset · T throttle assist";
+}
+const timing = document.querySelector<HTMLElement>("#timing");
+if (timing && gate1) timing.hidden = true;
 
 document.addEventListener("visibilitychange", () => {
   hidden = document.hidden;
   if (!hidden) timer.getDelta();
 });
 
+function loadGhost(): GhostSample[] {
+  try {
+    const raw = localStorage.getItem("greybox-best-ghost");
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as GhostSample[];
+    if (!Array.isArray(parsed) || parsed.length < 2) return [];
+    for (let i = 1; i < parsed.length; i++) {
+      if (!(parsed[i].t > parsed[i - 1].t)) return [];
+    }
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+function saveGhost(samples: GhostSample[]) {
+  try {
+    localStorage.setItem("greybox-best-ghost", JSON.stringify(samples));
+  } catch {
+    // Private mode can refuse storage. The ghost still lasts for this session.
+  }
+}
+
 function reset() {
-  Object.assign(vehicle, createVehicle(-18, 0, 0));
+  const pose = gate1 ? { x: -18, z: 0, yaw: 0 } : circuitStart();
+  Object.assign(vehicle, createVehicle(pose.x, pose.z, pose.yaw));
   clockState.previous = { ...vehicle };
   clockState.current = vehicle;
   clockState.acc = 0;
+  resetRace(race);
+  lapSamples = [];
+  sampleTick = 0;
 }
 
 window.addEventListener("resize", () => {
@@ -53,9 +104,38 @@ function frame() {
   if (hidden) return;
   const dt = timer.getDelta();
   if (input.wantsReset()) reset();
-  const steps = advanceClock(clockState, dt, input.sample(dt, Math.hypot(vehicle.vx, vehicle.vz)), world);
+  const steps = advanceClock(clockState, dt, input.sample(dt, Math.hypot(vehicle.vx, vehicle.vz)), world, (previous, current) => {
+    if (gate1) return;
+    const result = stepRace(race, previous.x, previous.z, current.x, current.z, DT, CHECKPOINTS);
+    if (race.running && lapSamples.length === 0) {
+      lapSamples.push({ t: 0, x: current.x, z: current.z, yaw: current.yaw });
+    }
+    if (result.lapCompleted && result.lapTime != null) {
+      // Record the finish pose at the lap time. stepRace has already reset race.time to 0.
+      lapSamples.push({ t: result.lapTime, x: current.x, z: current.z, yaw: current.yaw });
+      if (race.bestLap === result.lapTime) {
+        bestSamples = lapSamples.filter((sample, index, all) => index === 0 || sample.t > all[index - 1].t);
+        saveGhost(bestSamples);
+      }
+      lapSamples = race.running ? [{ t: 0, x: current.x, z: current.z, yaw: current.yaw }] : [];
+      sampleTick = 0;
+    } else if (race.running) {
+      sampleTick += 1;
+      if (sampleTick % 4 === 0) lapSamples.push({ t: race.time, x: current.x, z: current.z, yaw: current.yaw });
+    }
+  });
   const view = interpolate(clockState);
   syncScooter(scooter, view);
+  if (!gate1) placeOnCircuit(scooter, view);
+  if (ghostMesh) {
+    const ghost = race.running ? ghostAt(bestSamples, race.time) : null;
+    ghostMesh.visible = !!ghost;
+    if (ghost) {
+      ghostMesh.position.set(ghost.x, circuitHeightAt(ghost.x, ghost.z), ghost.z);
+      ghostMesh.rotation.order = "YXZ";
+      ghostMesh.rotation.y = ghost.yaw;
+    }
+  }
   if (vehicle.contact) {
     contactHold = 0.35;
     heldNx = vehicle.contactNx;
@@ -66,10 +146,11 @@ function frame() {
   const shown = contactHold > 0
     ? { ...vehicle, contact: true, contactNx: heldNx, contactNz: heldNz }
     : vehicle;
-  syncVectors(velocity, heading, normal, shown);
-  followCamera(camera, view, dt);
+  if (vectors) syncVectors(vectors.velocity, vectors.heading, vectors.normal, shown);
+  followCamera(camera, view, dt, gate1 ? 0 : circuitHeightAt(view.x, view.z));
   telemetry.mark(steps);
   renderHud(shown, telemetry, input.assist);
+  if (!gate1) renderTiming(race, CHECKPOINTS.length, bestSamples.length > 0);
   renderer.render(scene, camera);
 }
 
@@ -81,7 +162,7 @@ declare global {
   }
 }
 
-const qa = new URLSearchParams(location.search).has("qa");
+const qa = params.has("qa");
 if (qa) {
   (window as unknown as { __greyboxPlace: (x: number, z: number, yaw: number, speed: number) => void }).__greyboxPlace = (
     x,
@@ -115,5 +196,13 @@ window.__greybox = () => ({
   contactNx: vehicle.contactNx,
   contactNz: vehicle.contactNz,
   surface: vehicle.surface,
+  lap: race.lap,
+  lapTime: race.time,
+  lastLap: race.lastLap,
+  bestLap: race.bestLap,
+  checkpoint: race.next,
+  ghost: bestSamples.length > 0,
+  ghostX: race.running ? ghostAt(bestSamples, race.time)?.x ?? null : null,
+  ghostZ: race.running ? ghostAt(bestSamples, race.time)?.z ?? null : null,
   frame: telemetry.summary(),
 });

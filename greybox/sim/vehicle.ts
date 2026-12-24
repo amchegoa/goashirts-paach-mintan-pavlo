@@ -35,6 +35,8 @@ export type VehicleState = {
 export type SimWorld = {
   surfaceAt: SurfaceQuery;
   colliders: StaticWorld;
+  /** Road bank in radians. Positive means the right edge is higher. */
+  bankAt?: (x: number, z: number) => number;
 };
 
 export function createVehicle(x = -18, z = 0, yaw = 0): VehicleState {
@@ -198,6 +200,13 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   const az = f.z * forceLong + r.z * forceLat;
   state.vx += (ax / CONFIG.mass) * dt;
   state.vz += (az / CONFIG.mass) * dt;
+  const bank = world.bankAt ? world.bankAt(state.x, state.z) : 0;
+  if (bank !== 0) {
+    // A raised right edge pulls the scooter toward the left, into a left-hand bank.
+    const pull = CONFIG.gravity * Math.sin(bank);
+    state.vx -= r.x * pull * dt;
+    state.vz -= r.z * pull * dt;
+  }
 
   let yawRate = state.yawRate + ((CONFIG.lf * frontLat - CONFIG.lr * fyR) / CONFIG.inertia) * dt;
   yawRate *= Math.exp(-CONFIG.yawDamp * dt * (speed < CONFIG.walkSpeed ? 1.6 : 0.35));
