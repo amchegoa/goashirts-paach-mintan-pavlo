@@ -40,6 +40,6 @@ export function renderHud(state: VehicleState, telemetry: FrameTelemetry, assist
       ? `contact n ${state.contactNx.toFixed(2)}, ${state.contactNz.toFixed(2)}`
       : "contact none",
     `frame ${frame.last.toFixed(1)} ms  med ${frame.median.toFixed(1)}  p95 ${frame.p95.toFixed(1)}`,
-    `sim steps ${telemetry.simSteps}  throttle assist ${assist ? "on" : "off"}`,
+    `sim steps ${telemetry.simSteps}  auto speed ${assist ? "on" : "off"}`,
   ].join("\n");
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assistThrottle, coastBrake, createDigitalSteer, driveThrottle, mapPlayerSteer, screenOffset, steerFromHold, stepDigitalSteer } from "../input/steer.ts";
+import { assistThrottle, createDigitalSteer, driveThrottle, mapPlayerSteer, screenOffset, steerFromHold, stepDigitalSteer } from "../input/steer.ts";
+import { HeldPointers } from "../input/touch.ts";
 import { runSlalom } from "./slalom.ts";
 import { CONFIG, DT, PHYSICS_VERSION } from "../sim/config.ts";
 import { sweepCircleSegment } from "../sim/collision.ts";
@@ -365,13 +366,66 @@ test("low speed steering stays controllable", () => {
   assert.ok(Number.isFinite(state.x + state.z + state.yaw));
 });
 
-test("accelerator overrides cruise and brake still wins", () => {
-  assert.equal(driveThrottle(0, true, true, 6.6), 1);
-  assert.equal(driveThrottle(0, false, true, 12), 0);
-  assert.ok(driveThrottle(0, false, true, 6.2) > 0);
-  assert.equal(driveThrottle(1, true, true, 8), 0);
-  assert.equal(coastBrake(6.2), 0);
-  assert.ok(coastBrake(14) > 0.15);
+test("automatic speed holds and brake still wins", () => {
+  assert.equal(driveThrottle(0, false, true), 1);
+  assert.equal(driveThrottle(0, true, false), 1);
+  assert.equal(driveThrottle(0, false, false), 0);
+  assert.equal(driveThrottle(1, true, true), 0);
+  assert.equal(driveThrottle(1, false, true), 0);
+});
+
+test("releasing one finger leaves the other control held", () => {
+  const pointers = new HeldPointers();
+  pointers.down(1, "left");
+  pointers.down(2, "brake");
+  assert.equal(pointers.isDown("left"), true);
+  assert.equal(pointers.isDown("brake"), true);
+  pointers.up(2);
+  assert.equal(pointers.isDown("left"), true, "releasing brake cleared the steer finger");
+  assert.equal(pointers.isDown("brake"), false);
+  pointers.down(3, "right");
+  pointers.up(1);
+  assert.equal(pointers.isDown("right"), true, "releasing left cleared the other finger");
+  assert.equal(pointers.isDown("left"), false);
+  pointers.up(3);
+  assert.equal(pointers.isDown("right"), false);
+});
+
+test("speed stays up through a steer and drops only while braking", () => {
+  const open: SimWorld = {
+    surfaceAt: () => ({ name: "asphalt", mu: CONFIG.asphaltMu, dragScale: 1 }),
+    colliders: { segments: [], circles: [] },
+  };
+  const state = createVehicle(0, 0, 0);
+  const digital = createDigitalSteer();
+  const drive = (left: boolean, right: boolean, brake: number) => ({
+    steer: stepDigitalSteer(digital, left, right, DT),
+    throttle: driveThrottle(brake, false, true),
+    brake,
+  });
+  for (let i = 0; i < Math.round(6 / DT); i++) simulate(state, drive(false, false, 0), open, DT);
+  const held = speedOf(state);
+  assert.ok(held > 16, `automatic speed only reached ${held}`);
+  let minSteerSpeed = held;
+  for (let i = 0; i < Math.round(1.2 / DT); i++) {
+    simulate(state, drive(false, true, 0), open, DT);
+    minSteerSpeed = Math.min(minSteerSpeed, speedOf(state));
+  }
+  for (let i = 0; i < Math.round(1.2 / DT); i++) {
+    simulate(state, drive(true, false, 0), open, DT);
+    minSteerSpeed = Math.min(minSteerSpeed, speedOf(state));
+  }
+  assert.ok(minSteerSpeed > 14, `steering dropped speed to ${minSteerSpeed}`);
+  assert.ok(minSteerSpeed > CONFIG.assistCruise + 4, `steering fell back toward cruise, ${minSteerSpeed}`);
+  const beforeBrake = speedOf(state);
+  for (let i = 0; i < Math.round(0.6 / DT); i++) simulate(state, drive(false, true, 1), open, DT);
+  const braked = speedOf(state);
+  assert.ok(braked < beforeBrake - 3, `brake did not slow the scooter, ${beforeBrake} -> ${braked}`);
+  for (let i = 0; i < Math.round(2.2 / DT); i++) simulate(state, drive(false, false, 0), open, DT);
+  const recovered = speedOf(state);
+  console.log(`auto speed ${held.toFixed(2)} m/s, steer min ${minSteerSpeed.toFixed(2)}, brake ${braked.toFixed(2)}, recovered ${recovered.toFixed(2)}`);
+  assert.ok(recovered > braked + 3, `speed did not return after brake release, ${recovered}`);
+  assert.ok(recovered > 14, `released brake settled at ${recovered}`);
 });
 
 test("delayed phone driver weaves the slalom", () => {

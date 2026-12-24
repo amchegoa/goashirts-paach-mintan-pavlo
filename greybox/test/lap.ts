@@ -1,4 +1,4 @@
-import { assistThrottle, createDigitalSteer, stepDigitalSteer } from "../input/steer.ts";
+import { createDigitalSteer, stepDigitalSteer } from "../input/steer.ts";
 import { CHECKPOINTS, CIRCUIT_LENGTH, CIRCUIT_SAMPLES, circuitStart, circuitWorldQuery } from "../sim/circuit.ts";
 import { CONFIG, DT } from "../sim/config.ts";
 import { createRace, stepRace } from "../sim/race.ts";
@@ -28,7 +28,7 @@ function nearestIndex(x: number, z: number) {
 }
 
 /** Centre-line driver used only to measure a lap. Lap counting still uses ordered gates. */
-export function driveLap({ seconds = 120 } = {}) {
+export function driveLap({ seconds = 120, useBrake = true } = {}) {
   const start = circuitStart();
   const state = createVehicle(start.x, start.z, start.yaw);
   const race = createRace();
@@ -62,8 +62,9 @@ export function driveLap({ seconds = 120 } = {}) {
     const sample = CIRCUIT_SAMPLES[index];
     const lateral = (state.x - sample.x) * sample.nx + (state.z - sample.z) * sample.nz;
     if (Math.abs(err) > 0.22 || Math.abs(lateral) > 2.4) cornerSpeed = Math.min(cornerSpeed, 13.5);
-    const brake = speed > cornerSpeed + 0.4 ? 0.78 : 0;
-    const throttle = brake > 0 ? 0 : speed > cornerSpeed ? Math.min(assistThrottle(speed), 0.28) : 1;
+    const brake = useBrake && speed > cornerSpeed + 0.4 ? 0.78 : 0;
+    // Live controls hold full throttle unless BRAKE is down. Corners are taken by braking.
+    const throttle = brake > 0 ? 0 : 1;
     simulate(state, { steer, throttle, brake }, world, DT);
     const result = stepRace(race, prevX, prevZ, state.x, state.z, DT, CHECKPOINTS);
     prevX = state.x;

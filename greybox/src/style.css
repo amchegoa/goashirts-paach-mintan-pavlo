@@ -77,27 +77,27 @@ html, body {
 }
 #controls #left { left: 14px; background: #1f6feb; }
 #controls #right { right: 14px; background: #e25b2a; }
-#controls #brake, #controls #acc {
-  width: 96px;
-  height: 62px;
+#controls #brake {
+  width: 128px;
+  height: 72px;
   bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #c43c3c;
+  font-size: 18px;
 }
-#controls #brake { left: calc(50% - 104px); background: #c43c3c; }
-#controls #acc { left: calc(50% + 8px); background: #1f8a4c; }
 #controls button.on {
   outline: 3px solid #f4f0e6;
   outline-offset: 2px;
   transform: translateY(2px);
 }
+#controls #brake.on { transform: translateX(-50%) translateY(2px); }
 #controls #left.on { background: #0b3f9e; }
 #controls #right.on { background: #9a3412; }
 #controls #brake.on { background: #7a1d1d; }
-#controls #acc.on { background: #0f4f28; }
 
 @media (max-height: 430px) {
   #controls #left, #controls #right { width: 84px; height: 84px; font-size: 18px; }
-  #controls #brake, #controls #acc { width: 86px; height: 56px; }
-  #controls #brake { left: calc(50% - 94px); }
-  #controls #acc { left: calc(50% + 8px); }
+  #controls #brake { width: 116px; height: 64px; }
   #help { max-width: min(520px, 58vw); font-size: 10px; bottom: 96px; }
 }

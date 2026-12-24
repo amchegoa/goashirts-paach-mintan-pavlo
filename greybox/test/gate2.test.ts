@@ -132,4 +132,6 @@ test("test driver completes a timed lap inside the gate window", () => {
   assert.ok(result.lapTime != null && result.lapTime >= 45 && result.lapTime <= 75, `lap time ${result.lapTime}`);
   assert.equal(result.contacts, 0);
   assert.equal(result.checkpoints, gates.length);
+  const open = driveLap({ useBrake: false });
+  console.log(`unbraked lap finished ${open.finished} time ${open.lapTime} contacts ${open.contacts} maxOff ${open.maxOff}`);
 });

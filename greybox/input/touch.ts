@@ -1,5 +1,30 @@
 import type { VehicleInput } from "../sim/vehicle.ts";
-import { coastBrake, createDigitalSteer, driveThrottle, stepDigitalSteer } from "./steer.ts";
+import { createDigitalSteer, driveThrottle, stepDigitalSteer } from "./steer.ts";
+
+export type TouchControl = "left" | "right" | "brake";
+
+/**
+ * One entry per finger. Releasing or cancelling one pointer must not clear a
+ * different pointer that is still holding a button.
+ */
+export class HeldPointers {
+  private held = new Map<number, TouchControl>();
+
+  down(pointerId: number, control: TouchControl) {
+    this.held.set(pointerId, control);
+  }
+
+  up(pointerId: number) {
+    this.held.delete(pointerId);
+  }
+
+  isDown(control: TouchControl) {
+    for (const held of this.held.values()) {
+      if (held === control) return true;
+    }
+    return false;
+  }
+}
 
 export class GreyboxInput {
   steer = 0;
@@ -7,12 +32,10 @@ export class GreyboxInput {
   throttle = 1;
   assist = true;
   private keys = new Set<string>();
-  private touchBrake = 0;
-  private touchAcc = 0;
-  private touchLeft = false;
-  private touchRight = false;
+  private pointers = new HeldPointers();
   private resetQueued = false;
   private digital = createDigitalSteer();
+  private buttons = new Map<TouchControl, HTMLElement>();
 
   constructor() {
     window.addEventListener("keydown", (event) => {
@@ -21,56 +44,70 @@ export class GreyboxInput {
       if (event.code === "KeyT") this.assist = !this.assist;
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
+    const release = (event: PointerEvent) => this.releasePointer(event.pointerId);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
   }
 
-  bindButton(id: string, on: (down: boolean) => void) {
+  private paint() {
+    for (const [control, el] of this.buttons) {
+      el.classList.toggle("on", this.pointers.isDown(control));
+    }
+  }
+
+  private releasePointer(pointerId: number) {
+    this.pointers.up(pointerId);
+    this.paint();
+  }
+
+  bindButton(id: string, control: TouchControl) {
     const el = document.querySelector<HTMLElement>(id);
     if (!el) return;
-    const down = (event: PointerEvent) => {
+    this.buttons.set(control, el);
+    el.addEventListener("pointerdown", (event) => {
       event.preventDefault();
-      el.setPointerCapture(event.pointerId);
-      el.classList.add("on");
-      on(true);
-    };
-    const up = (event: PointerEvent) => {
+      try {
+        el.setPointerCapture(event.pointerId);
+      } catch {
+        // Some browsers refuse capture. The window pointerup still releases this finger.
+      }
+      this.pointers.down(event.pointerId, control);
+      this.paint();
+    });
+    const release = (event: PointerEvent) => {
       event.preventDefault();
-      if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
-      el.classList.remove("on");
-      on(false);
+      this.releasePointer(event.pointerId);
     };
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-    el.addEventListener("lostpointercapture", up);
+    el.addEventListener("pointerup", release);
+    el.addEventListener("pointercancel", release);
+    // Do not release on lostpointercapture. A second finger can drop capture on some
+    // phones while the first finger is still holding the button.
   }
 
   bind() {
-    this.bindButton("#left", (down) => {
-      this.touchLeft = down;
-    });
-    this.bindButton("#right", (down) => {
-      this.touchRight = down;
-    });
-    this.bindButton("#acc", (down) => {
-      this.touchAcc = down ? 1 : 0;
-    });
-    this.bindButton("#brake", (down) => {
-      this.touchBrake = down ? 1 : 0;
-    });
+    this.bindButton("#left", "left");
+    this.bindButton("#right", "right");
+    this.bindButton("#brake", "brake");
   }
 
-  sample(dt = 1 / 60, speed = 0): VehicleInput {
-    const left = this.touchLeft || this.keys.has("ArrowLeft") || this.keys.has("KeyA");
-    const right = this.touchRight || this.keys.has("ArrowRight") || this.keys.has("KeyD");
+  touchState() {
+    return {
+      left: this.pointers.isDown("left"),
+      right: this.pointers.isDown("right"),
+      brake: this.pointers.isDown("brake"),
+    };
+  }
+
+  sample(dt = 1 / 60, _speed = 0): VehicleInput {
+    const left = this.pointers.isDown("left") || this.keys.has("ArrowLeft") || this.keys.has("KeyA");
+    const right = this.pointers.isDown("right") || this.keys.has("ArrowRight") || this.keys.has("KeyD");
     this.steer = stepDigitalSteer(this.digital, left, right, dt);
     const keyBrake = this.keys.has("ArrowDown") || this.keys.has("KeyS") || this.keys.has("Space");
-    this.brake = keyBrake ? 1 : this.touchBrake;
+    this.brake = keyBrake || this.pointers.isDown("brake") ? 1 : 0;
     const keyAcc = this.keys.has("ArrowUp") || this.keys.has("KeyW");
-    const accelerate = keyAcc || this.touchAcc > 0;
-    // Brake owns the longitudinal input, including reverse. ACC asks for full throttle.
-    // Otherwise the scooter holds the slalom cruise, and releasing ACC settles back to it.
-    this.throttle = driveThrottle(this.brake, accelerate, this.assist, speed);
-    if (this.brake === 0 && !accelerate && this.assist) this.brake = coastBrake(speed);
+    // Brake owns the longitudinal input, including reverse. Otherwise speed holds by itself.
+    // A steering finger never changes throttle or brake.
+    this.throttle = driveThrottle(this.brake, keyAcc, this.assist);
     return { steer: this.steer, throttle: this.throttle, brake: this.brake };
   }
 

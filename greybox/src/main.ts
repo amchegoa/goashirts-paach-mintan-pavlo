@@ -48,8 +48,8 @@ let sampleTick = 0;
 const help = document.querySelector("#help");
 if (help) {
   help.textContent = gate1
-    ? "Gate 1 test area · left and right steer · cruise is automatic · hold ACC to go faster · hold BRAKE or S to stop, then reverse · R reset · T throttle assist"
-    : "Gate 2 circuit · left and right steer · cruise is automatic · hold ACC to go faster · hold BRAKE or S to stop, then reverse · R reset · T throttle assist";
+    ? "Gate 1 test area · left and right steer · speed holds by itself · hold BRAKE or S to slow, then reverse · R reset · T automatic speed"
+    : "Gate 2 circuit · left and right steer · speed holds by itself · hold BRAKE or S to slow, then reverse · R reset · T automatic speed";
 }
 const timing = document.querySelector<HTMLElement>("#timing");
 if (timing && gate1) timing.hidden = true;
@@ -204,5 +204,9 @@ window.__greybox = () => ({
   ghost: bestSamples.length > 0,
   ghostX: race.running ? ghostAt(bestSamples, race.time)?.x ?? null : null,
   ghostZ: race.running ? ghostAt(bestSamples, race.time)?.z ?? null : null,
+  throttle: input.throttle,
+  brake: input.brake,
+  steerCmd: input.steer,
+  touch: input.touchState(),
   frame: telemetry.summary(),
 });

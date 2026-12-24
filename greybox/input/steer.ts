@@ -70,27 +70,20 @@ export function stepDigitalSteer(state: DigitalSteer, left: boolean, right: bool
   return state.command;
 }
 
-/** Throttle assist holds a controllable cruise. Brake still owns reverse. */
+/** Slalom test driver only. The live scooter no longer settles back to this cruise. */
 export function assistThrottle(speed: number, cruise = CONFIG.assistCruise): number {
   if (speed < cruise - 0.35) return 1;
   if (speed < cruise + 0.45) return 0.22;
   return 0;
 }
 
-/** Phone and keyboard throttle. Brake wins, then a held accelerator, then cruise assist. */
-export function driveThrottle(brake: number, accelerate: boolean, assist: boolean, speed: number): number {
-  if (brake > 0) return 0;
-  if (accelerate) return 1;
-  if (assist) return assistThrottle(speed);
-  return 0;
-}
-
 /**
- * After the accelerator is released, a light brake brings speed back toward cruise.
- * It stays off at cruise, and a real brake press still owns stopping and reverse.
+ * Live throttle. Brake wins, including reverse. Otherwise the scooter holds speed
+ * by itself. Steering is not an input here, so a turn cannot cut the throttle.
+ * W or Up still asks for throttle if automatic speed has been turned off with T.
  */
-export function coastBrake(speed: number, cruise = CONFIG.assistCruise): number {
-  const excess = speed - cruise;
-  if (excess <= 0.45) return 0;
-  return Math.min(0.32, 0.12 + excess * 0.02);
+export function driveThrottle(brake: number, accelerate: boolean, assist: boolean): number {
+  if (brake > 0) return 0;
+  if (assist || accelerate) return 1;
+  return 0;
 }
