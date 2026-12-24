@@ -73,10 +73,14 @@ html, body {
 
 #stick.on { background: rgba(244, 240, 230, 0.42); }
 
-#brake { right: 16px; width: 140px; }
-#controls button.on { filter: brightness(0.9); }
+#controls #go, #controls #brake { right: 16px; width: 140px; }
+#controls #go { bottom: 86px; }
+#controls #brake { bottom: 16px; }
+#controls button.on { filter: none; background: #1f7a52; color: #f4f0e6; }
 
 @media (max-height: 430px) {
   #stick { width: 112px; height: 112px; }
+  #controls #go, #controls #brake { width: 124px; height: 52px; }
+  #controls #go { bottom: 78px; }
   #help { max-width: 42vw; font-size: 11px; }
 }

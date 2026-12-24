@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDigitalSteer, mapPlayerSteer, screenOffset, steerFromHold, stepDigitalSteer, stickToSteer } from "../input/steer.ts";
+import { coastBrake, createDigitalSteer, driveThrottle, mapPlayerSteer, screenOffset, steerFromHold, stepDigitalSteer, stickToSteer } from "../input/steer.ts";
 import { runSlalom } from "./slalom.ts";
 import { CONFIG, DT, PHYSICS_VERSION } from "../sim/config.ts";
 import { sweepCircleSegment } from "../sim/collision.ts";
@@ -336,6 +336,15 @@ test("stick right turns toward the right of the chase camera", () => {
   assert.ok(left.screen < -0.6, `stick left went screen ${left.screen}`);
   assert.ok(Math.abs(partial) > 0.2 && Math.abs(partial) < 0.5, `partial stick was ${partial}`);
   assert.equal(stickToSteer(0.02), 0);
+});
+
+test("accelerator overrides cruise and brake still wins", () => {
+  assert.equal(driveThrottle(0, true, true, 6.6), 1);
+  assert.equal(driveThrottle(0, false, true, 12), 0);
+  assert.ok(driveThrottle(0, false, true, 6.2) > 0);
+  assert.equal(driveThrottle(1, true, true, 8), 0);
+  assert.equal(coastBrake(6.2), 0);
+  assert.ok(coastBrake(14) > 0.15);
 });
 
 test("delayed phone driver weaves the slalom", () => {

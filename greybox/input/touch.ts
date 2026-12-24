@@ -1,5 +1,5 @@
 import type { VehicleInput } from "../sim/vehicle.ts";
-import { assistThrottle, createDigitalSteer, stepDigitalSteer, stickToSteer } from "./steer.ts";
+import { coastBrake, createDigitalSteer, driveThrottle, stepDigitalSteer, stickToSteer } from "./steer.ts";
 
 export class GreyboxInput {
   steer = 0;
@@ -9,6 +9,7 @@ export class GreyboxInput {
   stick = 0;
   private keys = new Set<string>();
   private touchBrake = 0;
+  private touchThrottle = 0;
   private stickHeld = false;
   private digital = createDigitalSteer();
 
@@ -78,6 +79,9 @@ export class GreyboxInput {
 
   bind() {
     this.bindStick();
+    this.bindButton("#go", (down) => {
+      this.touchThrottle = down ? 1 : 0;
+    });
     this.bindButton("#brake", (down) => {
       this.touchBrake = down ? 1 : 0;
     });
@@ -98,11 +102,11 @@ export class GreyboxInput {
     const keyBrake = this.keys.has("ArrowDown") || this.keys.has("KeyS") || this.keys.has("Space");
     this.brake = keyBrake ? 1 : this.touchBrake;
     const keyThrottle = this.keys.has("ArrowUp") || this.keys.has("KeyW");
-    // Brake owns the longitudinal input, including reverse, so throttle assist cannot fight it.
-    if (this.brake > 0) this.throttle = 0;
-    else if (keyThrottle) this.throttle = 1;
-    else if (this.assist) this.throttle = assistThrottle(speed);
-    else this.throttle = 0;
+    const accelerate = keyThrottle || this.touchThrottle > 0;
+    // Brake owns the longitudinal input, including reverse. GO and W ask for full throttle.
+    // Releasing them returns to the slalom cruise.
+    this.throttle = driveThrottle(this.brake, accelerate, this.assist, speed);
+    if (this.brake === 0 && !accelerate && this.assist) this.brake = coastBrake(speed);
     return { steer: this.steer, throttle: this.throttle, brake: this.brake };
   }
 

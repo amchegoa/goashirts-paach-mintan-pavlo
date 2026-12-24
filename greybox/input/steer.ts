@@ -76,6 +76,24 @@ export function assistThrottle(speed: number, cruise = CONFIG.assistCruise): num
   return 0;
 }
 
+/** Phone and keyboard throttle. Brake wins, then a held accelerator, then cruise assist. */
+export function driveThrottle(brake: number, accelerate: boolean, assist: boolean, speed: number): number {
+  if (brake > 0) return 0;
+  if (accelerate) return 1;
+  if (assist) return assistThrottle(speed);
+  return 0;
+}
+
+/**
+ * After GO or W is released, a light brake brings speed back toward cruise.
+ * It stays off at cruise, and a real brake press still owns stopping and reverse.
+ */
+export function coastBrake(speed: number, cruise = CONFIG.assistCruise): number {
+  const excess = speed - cruise;
+  if (excess <= 0.45) return 0;
+  return Math.min(0.32, 0.12 + excess * 0.02);
+}
+
 /**
  * Stick axis is screen-relative: +1 is the right edge of the pad.
  * A small deadzone keeps a resting thumb from steering, then the rest of the

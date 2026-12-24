@@ -13,9 +13,9 @@ Open `http://127.0.0.1:4180/` in a landscape viewport.
 ## Controls
 
 - Keyboard: A/D or arrows steer, S / down / space brake, W / up throttle, R reset, T toggles throttle assist
-- Touch: drag the stick to steer. Dedicated brake.
+- Touch: drag the stick to steer. GO accelerates. BRAKE stops, then reverses.
 - Right steer turns toward the right of the screen. A partial stick deflection is a partial turn. Hold brake or S after stopping to reverse. Release to drive forward again.
-- Throttle assist starts on and holds a slalom cruise near 6 m/s. It stays off while brake is held. W still asks for full throttle.
+- Throttle assist starts on and holds a slalom cruise near 6 m/s when GO is not held. Release GO to settle back toward that cruise. BRAKE still stops and then reverses. W still asks for full throttle.
 
 ## Tests
 
