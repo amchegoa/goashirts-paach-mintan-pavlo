@@ -136,8 +136,10 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   if (assistFade > 0 && !catchSlide && u > 1) {
     steerTarget += assistFade * clamp(-alphaRPreview * CONFIG.counterAssist * 4, -CONFIG.counterAssist, CONFIG.counterAssist);
   }
+  const released = Math.abs(steerCmd) < 0.2;
+  const releaseBlend = catchSlide ? 0 : Math.max(0, Math.min(1, 1 - Math.abs(steerCmd) / 0.42));
   const reversing = state.steer * steerTarget < 0 || Math.abs(steerTarget) + 0.02 < Math.abs(state.steer);
-  state.steer = damp(state.steer, steerTarget, reversing ? CONFIG.steerReverseDamp : CONFIG.steerDamp, dt);
+  state.steer = damp(state.steer, steerTarget, released || reversing ? CONFIG.steerReleaseDamp : CONFIG.steerDamp, dt);
   if (!catchSlide) {
     const cap = briefMaxSteer(speed);
     state.steer = clamp(state.steer, -cap, cap);
@@ -219,6 +221,12 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
     const pivot = dir * state.steer * CONFIG.lowSpeedYaw;
     yawRate = yawRate * (1 - 0.72 * crawl) + pivot * 0.72 * crawl;
   }
+  // Released steering should kill leftover yaw so the scooter holds a straight line.
+  // A real slide still keeps its yaw until the player countersteers.
+  const slipNow = Math.atan2(v, slipSpeed(u));
+  if (releaseBlend > 0 && Math.abs(slipNow) < 0.2 && crawlSpeed > 0.45) {
+    yawRate *= Math.exp(-CONFIG.releaseYawDamp * releaseBlend * dt);
+  }
   if (brake < 0.05 && throttle < 0.05 && Math.abs(u) < 0.12 && Math.abs(v) < 0.12 && !touch) {
     state.vx *= 0.82;
     state.vz *= 0.82;
@@ -226,6 +234,15 @@ export function simulate(state: VehicleState, input: VehicleInput, world: SimWor
   }
   state.yawRate = yawRate;
   state.yaw += state.yawRate * dt;
+  if (releaseBlend > 0 && Math.abs(slipNow) < 0.2 && crawlSpeed > 0.45) {
+    const fHold = forward(state.yaw);
+    const rHold = right(state.yaw);
+    const along = state.vx * fHold.x + state.vz * fHold.z;
+    let side = state.vx * rHold.x + state.vz * rHold.z;
+    side *= Math.exp(-CONFIG.releaseSlipDamp * releaseBlend * dt);
+    state.vx = fHold.x * along + rHold.x * side;
+    state.vz = fHold.z * along + rHold.z * side;
+  }
 
   const f2 = forward(state.yaw);
   const r2 = right(state.yaw);

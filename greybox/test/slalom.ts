@@ -1,4 +1,4 @@
-import { assistThrottle, stickToSteer } from "../input/steer.ts";
+import { assistThrottle, createDigitalSteer, stepDigitalSteer } from "../input/steer.ts";
 import { advanceClock, createClock } from "../sim/loop.ts";
 import { surfaceAt, testWorld } from "../sim/track.ts";
 import { createVehicle, speedOf, type SimWorld } from "../sim/vehicle.ts";
@@ -39,15 +39,17 @@ export type SlalomResult = {
 };
 
 /**
- * Phone driver. It sees the scooter, waits out a reaction delay, then moves the
- * same analogue stick a touch player has. Steering goes through stickToSteer,
- * and throttle assist stays on the cruise used by the phone controls.
+ * Phone driver. It sees the scooter, waits out a reaction delay, then presses the
+ * same left and right buttons a touch player has. Steering goes through
+ * stepDigitalSteer, and throttle stays on the automatic cruise. Boost is unused.
  */
 export function runSlalom({ delay = 0.2 } = {}): SlalomResult {
   const state = createVehicle(-18, 0, 0);
   const clock = createClock(state);
-  const queue: Array<{ at: number; axis: number }> = [];
-  let axis = 0;
+  const digital = createDigitalSteer();
+  const queue: Array<{ at: number; left: boolean; right: boolean }> = [];
+  let left = false;
+  let right = false;
   let t = 0;
   let nextGate = 0;
   let contacts = 0;
@@ -59,10 +61,10 @@ export function runSlalom({ delay = 0.2 } = {}): SlalomResult {
   let margin = 99;
   const gates: SlalomGate[] = [];
   const frame = 1 / 60;
-  const lead = 4.6;
-  const look = 3.8;
-  const gain = 2.2;
-  const offset = 2.2;
+  const lead = 4.4;
+  const look = 3.6;
+  const gain = 2.3;
+  const offset = 2.15;
 
   while (t < 24) {
     let coneIndex = cones.findIndex((cone) => cone.z > state.z - 0.1);
@@ -70,11 +72,18 @@ export function runSlalom({ delay = 0.2 } = {}): SlalomResult {
     if (state.z > 5 && coneIndex < cones.length - 1 && cones[coneIndex].z - state.z < lead) coneIndex += 1;
     const targetX = state.z < 4.5 ? -offset : coneIndex % 2 === 0 ? -offset : offset;
     const err = wrap(Math.atan2(targetX - state.x, look) - state.yaw);
-    // Positive stick is screen-right. A positive heading error needs a screen-left correction.
-    const want = Math.max(-1, Math.min(1, -(gain * err - 0.35 * state.yawRate)));
-    queue.push({ at: t + delay, axis: want });
-    while (queue.length && queue[0].at <= t + 1e-9) axis = queue.shift()!.axis;
-    const steer = stickToSteer(axis);
+    // Positive demand is screen-right. Hold the matching button, then release to straighten.
+    const want = Math.max(-1, Math.min(1, -(gain * err - 0.45 * state.yawRate)));
+    // Hold the button while the heading still needs that correction, then release so the line straightens.
+    const wantRight = want > 0.12;
+    const wantLeft = want < -0.12;
+    queue.push({ at: t + delay, left: wantLeft, right: wantRight });
+    while (queue.length && queue[0].at <= t + 1e-9) {
+      const next = queue.shift()!;
+      left = next.left;
+      right = next.right;
+    }
+    const steer = stepDigitalSteer(digital, left, right, frame);
     const throttle = assistThrottle(speedOf(state));
     advanceClock(clock, frame, { steer, throttle, brake: 0 }, world);
     t += frame;

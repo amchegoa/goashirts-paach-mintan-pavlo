@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coastBrake, createDigitalSteer, driveThrottle, mapPlayerSteer, screenOffset, steerFromHold, stepDigitalSteer, stickToSteer } from "../input/steer.ts";
+import { assistThrottle, coastBrake, createDigitalSteer, driveThrottle, mapPlayerSteer, screenOffset, steerFromHold, stepDigitalSteer } from "../input/steer.ts";
 import { runSlalom } from "./slalom.ts";
 import { CONFIG, DT, PHYSICS_VERSION } from "../sim/config.ts";
 import { sweepCircleSegment } from "../sim/collision.ts";
@@ -56,14 +56,14 @@ test("steering command builds and returns without snapping", () => {
   const rise: number[] = [];
   for (let i = 0; i < 8; i++) rise.push(stepDigitalSteer(digital, false, true, DT));
   assert.ok(rise[0] > -0.2 && rise[0] < 0, `first step snapped to ${rise[0]}`);
-  assert.ok(Math.abs(rise[rise.length - 1]) < 0.55, `short hold already at full lock, ${rise[rise.length - 1]}`);
-  assert.ok(steerFromHold(0.08, -1) > -0.45, "a short hold should stay partial");
-  for (let i = 0; i < 50; i++) stepDigitalSteer(digital, false, true, DT);
-  assert.ok(digital.command < -0.95, `held steer did not reach full lock, ${digital.command}`);
+  assert.ok(Math.abs(rise[rise.length - 1]) < 0.45, `short hold already at full lock, ${rise[rise.length - 1]}`);
+  assert.ok(steerFromHold(0.08, -1) > -0.4, "a short hold should stay partial");
+  for (let i = 0; i < 60; i++) stepDigitalSteer(digital, false, true, DT);
+  assert.ok(digital.command < -0.82 && digital.command > -0.98, `held steer lock ${digital.command}`);
   for (let i = 1; i < rise.length; i++) assert.ok(rise[i] <= rise[i - 1] + 1e-9);
   const fall: number[] = [];
   for (let i = 0; i < 18; i++) fall.push(stepDigitalSteer(digital, false, false, DT));
-  assert.ok(fall[0] < -0.7, `release snapped to ${fall[0]}`);
+  assert.ok(fall[0] < -0.55 && fall[0] > -0.92, `release snapped to ${fall[0]}`);
   assert.equal(digital.command, 0);
 
   const state = createVehicle(0, 0, 0);
@@ -317,28 +317,55 @@ test("replay versioning", () => {
   assert.throws(() => playbackReplay(initial, { ...replay, version: "old-lane-replay" }, world));
 });
 
-test("stick right turns toward the right of the chase camera", () => {
-  const drive = (axis: number) => {
-    const state = createVehicle(0, 0, 0);
-    state.vz = 10;
-    const steer = stickToSteer(axis);
-    run(state, { steer, throttle: 0.5, brake: 0 }, 0.9);
-    const noseX = state.x + Math.sin(state.yaw) * 2;
-    const noseZ = state.z + Math.cos(state.yaw) * 2;
-    return { screen: screenOffset(noseX, noseZ, 0), steer };
-  };
-  const right = drive(1);
-  const left = drive(-1);
-  const partial = stickToSteer(0.4);
-  assert.ok(right.steer < 0, "stick right maps to the screen-right steer sign");
-  assert.ok(left.steer > 0, "stick left maps to the screen-left steer sign");
-  assert.ok(right.screen > 0.6, `stick right went screen ${right.screen}`);
-  assert.ok(left.screen < -0.6, `stick left went screen ${left.screen}`);
-  assert.ok(Math.abs(partial) > 0.2 && Math.abs(partial) < 0.5, `partial stick was ${partial}`);
-  assert.equal(stickToSteer(0.02), 0);
+test("released steering straightens and holds the line", () => {
+  const state = createVehicle(-18, 0, 0);
+  state.vz = 6.6;
+  state.u = 6.6;
+  const digital = createDigitalSteer();
+  const cruise = () => ({ steer: stepDigitalSteer(digital, false, false, DT), throttle: assistThrottle(speedOf(state)), brake: 0 });
+  for (let i = 0; i < 40; i++) simulate(state, cruise(), world, DT);
+  for (let i = 0; i < Math.round(0.6 / DT); i++) {
+    simulate(state, { steer: stepDigitalSteer(digital, false, true, DT), throttle: assistThrottle(speedOf(state)), brake: 0 }, world, DT);
+  }
+  const held = state.yaw;
+  const releaseYaw = state.yaw;
+  for (let i = 0; i < Math.round(0.7 / DT); i++) simulate(state, cruise(), world, DT);
+  const extra = Math.abs(state.yaw - releaseYaw);
+  const settled = state.yaw;
+  for (let i = 0; i < Math.round(0.8 / DT); i++) simulate(state, cruise(), world, DT);
+  const hold = Math.abs(state.yaw - settled);
+  console.log(`release after 0.6s right: held ${(held * 180 / Math.PI).toFixed(1)} deg, extra ${(extra * 180 / Math.PI).toFixed(1)} deg, later ${(hold * 180 / Math.PI).toFixed(2)} deg`);
+  assert.ok(Math.abs(held) > 0.12 && Math.abs(held) < 0.7, `turn size ${held}`);
+  assert.ok(extra < 4.5 * Math.PI / 180, `heading kept changing by ${extra}`);
+  assert.ok(hold < 1.2 * Math.PI / 180, `line did not hold, ${hold}`);
+  assert.ok(Math.abs(state.yawRate) < 0.05, `yaw rate ${state.yawRate}`);
 });
 
-test("accelerator overrides cruise and brake still wins", () => {
+test("low speed steering stays controllable", () => {
+  const state = createVehicle(-18, 0, 0);
+  state.vz = 6.6;
+  state.u = 6.6;
+  while (speedOf(state) > 2.6) simulate(state, { steer: 0, throttle: 0, brake: 0.35 }, world, DT);
+  const yaw0 = state.yaw;
+  const speed0 = speedOf(state);
+  const digital = createDigitalSteer();
+  for (let i = 0; i < Math.round(0.45 / DT); i++) {
+    simulate(state, { steer: stepDigitalSteer(digital, false, true, DT), throttle: 0.18, brake: 0 }, world, DT);
+  }
+  const turned = Math.abs(state.yaw - yaw0);
+  const releaseYaw = state.yaw;
+  for (let i = 0; i < Math.round(0.7 / DT); i++) {
+    simulate(state, { steer: stepDigitalSteer(digital, false, false, DT), throttle: 0.18, brake: 0 }, world, DT);
+  }
+  const extra = Math.abs(state.yaw - releaseYaw);
+  console.log(`low speed turn ${(turned * 180 / Math.PI).toFixed(1)} deg from ${speed0.toFixed(2)} m/s, extra ${(extra * 180 / Math.PI).toFixed(1)} deg`);
+  assert.ok(turned > 6 * Math.PI / 180 && turned < 36 * Math.PI / 180, `low speed turn ${turned}`);
+  assert.ok(extra < 8 * Math.PI / 180, `low speed heading kept changing by ${extra}`);
+  assert.ok(Math.abs(state.yawRate) < 0.12, `low speed yaw rate ${state.yawRate}`);
+  assert.ok(Number.isFinite(state.x + state.z + state.yaw));
+});
+
+test("boost overrides cruise and brake still wins", () => {
   assert.equal(driveThrottle(0, true, true, 6.6), 1);
   assert.equal(driveThrottle(0, false, true, 12), 0);
   assert.ok(driveThrottle(0, false, true, 6.2) > 0);

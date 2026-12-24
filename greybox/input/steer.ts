@@ -22,7 +22,7 @@ export function screenOffset(dx: number, dz: number, yaw: number): number {
 }
 
 /** Rise toward the requested lock and return to centre without a digital snap. */
-export function approachSteer(current: number, target: number, dt: number, rise = 5.2, fall = 7.4): number {
+export function approachSteer(current: number, target: number, dt: number, rise = 4.4, fall = 16): number {
   const rate = Math.abs(target) > Math.abs(current) + 1e-4 ? rise : fall;
   const maxStep = rate * Math.max(dt, 0);
   const delta = target - current;
@@ -32,13 +32,14 @@ export function approachSteer(current: number, target: number, dt: number, rise 
 
 /**
  * Digital buttons stay usable for small corrections. A short hold asks for partial
- * lock, and holding longer opens full lock. Release recentres.
+ * lock, and holding longer opens more lock. The ceiling stays below full snap so
+ * a held button does not whip the scooter. Release recentres quickly.
  */
 export function steerFromHold(hold: number, direction: number): number {
   if (direction === 0 || hold <= 0) return 0;
-  const t = Math.max(0, Math.min(1, hold / 0.38));
+  const t = Math.max(0, Math.min(1, hold / 0.42));
   const eased = t * t * (3 - 2 * t);
-  const magnitude = 0.2 + 0.8 * eased;
+  const magnitude = 0.18 + 0.74 * eased;
   return Math.sign(direction) * magnitude;
 }
 
@@ -76,33 +77,20 @@ export function assistThrottle(speed: number, cruise = CONFIG.assistCruise): num
   return 0;
 }
 
-/** Phone and keyboard throttle. Brake wins, then a held accelerator, then cruise assist. */
-export function driveThrottle(brake: number, accelerate: boolean, assist: boolean, speed: number): number {
+/** Phone and keyboard throttle. Brake wins, then a held boost, then cruise assist. */
+export function driveThrottle(brake: number, boost: boolean, assist: boolean, speed: number): number {
   if (brake > 0) return 0;
-  if (accelerate) return 1;
+  if (boost) return 1;
   if (assist) return assistThrottle(speed);
   return 0;
 }
 
 /**
- * After GO or W is released, a light brake brings speed back toward cruise.
+ * After boost is released, a light brake brings speed back toward cruise.
  * It stays off at cruise, and a real brake press still owns stopping and reverse.
  */
 export function coastBrake(speed: number, cruise = CONFIG.assistCruise): number {
   const excess = speed - cruise;
   if (excess <= 0.45) return 0;
   return Math.min(0.32, 0.12 + excess * 0.02);
-}
-
-/**
- * Stick axis is screen-relative: +1 is the right edge of the pad.
- * A small deadzone keeps a resting thumb from steering, then the rest of the
- * travel is linear so a partial deflection is a partial turn.
- * Positive axis maps to negative simulation steer, the same screen-right turn as the right button.
- */
-export function stickToSteer(axis: number, deadzone = 0.06): number {
-  const mag = Math.abs(axis);
-  if (mag <= deadzone) return 0;
-  const scaled = Math.min(1, (mag - deadzone) / (1 - deadzone));
-  return -Math.sign(axis) * scaled;
 }

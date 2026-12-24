@@ -9,11 +9,12 @@
   <body>
     <canvas id="view"></canvas>
     <pre id="debug"></pre>
-    <div id="help">goashirts Gate 1 greybox · drag the stick to steer · hold GO to accelerate · hold BRAKE or S to stop, then reverse · R reset · T throttle assist</div>
+    <div id="help">goashirts Gate 1 greybox · left and right steer · cruise is automatic · hold BOOST to go faster · hold BRAKE or S to stop, then reverse · R reset · T throttle assist</div>
     <div id="controls">
-      <div id="stick" aria-label="steer"><div id="knob"></div></div>
-      <button id="go" type="button">GO</button>
+      <button id="left" type="button" aria-label="Steer left">LEFT</button>
+      <button id="right" type="button" aria-label="Steer right">RIGHT</button>
       <button id="brake" type="button">BRAKE</button>
+      <button id="boost" type="button">BOOST</button>
     </div>
     <script type="module" src="./src/main.ts"></script>
   </body>

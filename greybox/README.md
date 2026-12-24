@@ -12,10 +12,10 @@ Open `http://127.0.0.1:4180/` in a landscape viewport.
 
 ## Controls
 
-- Keyboard: A/D or arrows steer, S / down / space brake, W / up throttle, R reset, T toggles throttle assist
-- Touch: drag the stick to steer. GO accelerates. BRAKE stops, then reverses.
-- Right steer turns toward the right of the screen. A partial stick deflection is a partial turn. Hold brake or S after stopping to reverse. Release to drive forward again.
-- Throttle assist starts on and holds a slalom cruise near 6 m/s when GO is not held. Release GO to settle back toward that cruise. BRAKE still stops and then reverses. W still asks for full throttle.
+- Keyboard: A/D or arrows steer, S / down / space brake, W / up boost, R reset, T toggles throttle assist
+- Touch: LEFT and RIGHT steer. Cruise is automatic. BOOST goes faster. BRAKE stops, then reverses.
+- Right steer turns toward the right of the screen. A short press is a partial turn. Release straightens the scooter. Hold brake or S after stopping to reverse. Release to drive forward again.
+- Throttle assist starts on and holds a slalom cruise near 6 m/s. BOOST or W asks for full throttle, and releasing it settles back toward that cruise. BRAKE still stops and then reverses.
 
 ## Tests
 
