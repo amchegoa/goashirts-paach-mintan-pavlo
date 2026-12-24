@@ -41,26 +41,43 @@ html, body {
   bottom: 16px;
   height: 64px;
   border: 0;
-  border-radius: 16px;
-  background: #f4f0e6;
-  color: #1b2428;
-  font: 700 15px/1 sans-serif;
+  border-radius: 18px;
+  color: #fff;
+  font: 700 16px/1 sans-serif;
   touch-action: none;
+  box-shadow: 0 2px 0 rgba(12, 16, 18, 0.28);
 }
 
-#controls #left, #controls #right { width: 78px; }
-#controls #left { left: 16px; }
-#controls #right { left: 104px; }
-#controls #brake { right: 112px; width: 88px; }
-#controls #boost { right: 16px; width: 88px; height: 76px; bottom: 16px; }
-#controls button.on { filter: none; background: #1f7a52; color: #f4f0e6; }
+#controls #left, #controls #right {
+  width: 96px;
+  height: 96px;
+  bottom: 18px;
+  font-size: 20px;
+  letter-spacing: 0.04em;
+}
+#controls #left { left: 14px; background: #1f6feb; }
+#controls #right { right: 14px; background: #e25b2a; }
+#controls #brake, #controls #acc {
+  width: 96px;
+  height: 62px;
+  bottom: 18px;
+}
+#controls #brake { left: calc(50% - 104px); background: #c43c3c; }
+#controls #acc { left: calc(50% + 8px); background: #1f8a4c; }
+#controls button.on {
+  outline: 3px solid #f4f0e6;
+  outline-offset: 2px;
+  transform: translateY(2px);
+}
+#controls #left.on { background: #0b3f9e; }
+#controls #right.on { background: #9a3412; }
+#controls #brake.on { background: #7a1d1d; }
+#controls #acc.on { background: #0f4f28; }
 
 @media (max-height: 430px) {
-  #controls button { height: 56px; }
-  #controls #left, #controls #right { width: 70px; }
-  #controls #right { left: 94px; }
-  #controls #brake, #controls #boost { width: 78px; }
-  #controls #brake { right: 102px; }
-  #controls #boost { height: 64px; }
+  #controls #left, #controls #right { width: 84px; height: 84px; font-size: 18px; }
+  #controls #brake, #controls #acc { width: 86px; height: 56px; }
+  #controls #brake { left: calc(50% - 94px); }
+  #controls #acc { left: calc(50% + 8px); }
   #help { max-width: 42vw; font-size: 11px; }
 }

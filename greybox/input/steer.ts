@@ -77,16 +77,16 @@ export function assistThrottle(speed: number, cruise = CONFIG.assistCruise): num
   return 0;
 }
 
-/** Phone and keyboard throttle. Brake wins, then a held boost, then cruise assist. */
-export function driveThrottle(brake: number, boost: boolean, assist: boolean, speed: number): number {
+/** Phone and keyboard throttle. Brake wins, then a held accelerator, then cruise assist. */
+export function driveThrottle(brake: number, accelerate: boolean, assist: boolean, speed: number): number {
   if (brake > 0) return 0;
-  if (boost) return 1;
+  if (accelerate) return 1;
   if (assist) return assistThrottle(speed);
   return 0;
 }
 
 /**
- * After boost is released, a light brake brings speed back toward cruise.
+ * After the accelerator is released, a light brake brings speed back toward cruise.
  * It stays off at cruise, and a real brake press still owns stopping and reverse.
  */
 export function coastBrake(speed: number, cruise = CONFIG.assistCruise): number {

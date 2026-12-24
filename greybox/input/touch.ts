@@ -8,7 +8,7 @@ export class GreyboxInput {
   assist = true;
   private keys = new Set<string>();
   private touchBrake = 0;
-  private touchBoost = 0;
+  private touchAcc = 0;
   private touchLeft = false;
   private touchRight = false;
   private digital = createDigitalSteer();
@@ -49,8 +49,8 @@ export class GreyboxInput {
     this.bindButton("#right", (down) => {
       this.touchRight = down;
     });
-    this.bindButton("#boost", (down) => {
-      this.touchBoost = down ? 1 : 0;
+    this.bindButton("#acc", (down) => {
+      this.touchAcc = down ? 1 : 0;
     });
     this.bindButton("#brake", (down) => {
       this.touchBrake = down ? 1 : 0;
@@ -63,12 +63,12 @@ export class GreyboxInput {
     this.steer = stepDigitalSteer(this.digital, left, right, dt);
     const keyBrake = this.keys.has("ArrowDown") || this.keys.has("KeyS") || this.keys.has("Space");
     this.brake = keyBrake ? 1 : this.touchBrake;
-    const keyBoost = this.keys.has("ArrowUp") || this.keys.has("KeyW");
-    const boost = keyBoost || this.touchBoost > 0;
-    // Brake owns the longitudinal input, including reverse. Boost asks for full throttle.
-    // Otherwise the scooter holds the slalom cruise, and releasing boost settles back to it.
-    this.throttle = driveThrottle(this.brake, boost, this.assist, speed);
-    if (this.brake === 0 && !boost && this.assist) this.brake = coastBrake(speed);
+    const keyAcc = this.keys.has("ArrowUp") || this.keys.has("KeyW");
+    const accelerate = keyAcc || this.touchAcc > 0;
+    // Brake owns the longitudinal input, including reverse. ACC asks for full throttle.
+    // Otherwise the scooter holds the slalom cruise, and releasing ACC settles back to it.
+    this.throttle = driveThrottle(this.brake, accelerate, this.assist, speed);
+    if (this.brake === 0 && !accelerate && this.assist) this.brake = coastBrake(speed);
     return { steer: this.steer, throttle: this.throttle, brake: this.brake };
   }
 

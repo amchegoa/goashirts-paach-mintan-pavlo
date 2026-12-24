@@ -365,7 +365,7 @@ test("low speed steering stays controllable", () => {
   assert.ok(Number.isFinite(state.x + state.z + state.yaw));
 });
 
-test("boost overrides cruise and brake still wins", () => {
+test("accelerator overrides cruise and brake still wins", () => {
   assert.equal(driveThrottle(0, true, true, 6.6), 1);
   assert.equal(driveThrottle(0, false, true, 12), 0);
   assert.ok(driveThrottle(0, false, true, 6.2) > 0);
