@@ -29,6 +29,8 @@ node --experimental-strip-types greybox/test/lap.ts
 
 The debug overlay shows speed, slip angles, yaw rate, grip, contact normal, and frame time.
 
+The circuit preview uses a coastal sky, image-based lighting, dry textured materials, contact shadow, haze, ACES tone mapping, and a light bloom. It does not use temporal anti-aliasing or motion blur.
+
 Steering input maps to turn radius across the input range. A brake-in-turn slide is caught by countersteer, then releasing the steer. Holding the original steer keeps the slide. Catching a slide can use more steering lock than the normal speed-sensitive limit.
 
 This gate lets a held brake reverse the scooter after it stops. That overrides the brief line that braking must not reverse the vehicle.

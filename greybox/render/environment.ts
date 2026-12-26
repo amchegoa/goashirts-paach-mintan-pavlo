@@ -2,39 +2,38 @@ import * as THREE from "three";
 import { CONFIG } from "../sim/config.ts";
 import { TEST_AREA, testWorld } from "../sim/track.ts";
 import type { VehicleState } from "../sim/vehicle.ts";
+import { MAPS, standardMaterial } from "./look.ts";
 
 export function createGreyboxScene() {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8ea0aa);
-  scene.add(new THREE.HemisphereLight(0xf2f5f7, 0x6d675c, 0.9));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.1);
-  sun.position.set(20, 30, 10);
-  scene.add(sun);
 
   const grass = new THREE.Mesh(
     new THREE.PlaneGeometry(180, 180),
-    new THREE.MeshLambertMaterial({ color: 0x6f7d52 }),
+    standardMaterial(MAPS.grass, { envMapIntensity: 0.28 }, [16, 16]),
   );
   grass.rotation.x = -Math.PI / 2;
   grass.position.y = -0.02;
+  grass.receiveShadow = true;
   scene.add(grass);
 
   const sand = TEST_AREA.sand;
   const sandMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(sand.maxX - sand.minX, sand.maxZ - sand.minZ),
-    new THREE.MeshLambertMaterial({ color: 0xc2ae86 }),
+    standardMaterial(MAPS.sand, { envMapIntensity: 0.3 }, [4, 4]),
   );
   sandMesh.rotation.x = -Math.PI / 2;
   sandMesh.position.set((sand.minX + sand.maxX) / 2, -0.01, (sand.minZ + sand.maxZ) / 2);
+  sandMesh.receiveShadow = true;
   scene.add(sandMesh);
 
   const asphalt = TEST_AREA.asphalt;
   const pad = new THREE.Mesh(
     new THREE.PlaneGeometry(asphalt.maxX - asphalt.minX, asphalt.maxZ - asphalt.minZ),
-    new THREE.MeshLambertMaterial({ color: 0x3c4248 }),
+    standardMaterial(MAPS.asphalt, { envMapIntensity: 0.22, roughness: 0.92 }, [6, 8]),
   );
   pad.rotation.x = -Math.PI / 2;
   pad.position.set((asphalt.minX + asphalt.maxX) / 2, 0, (asphalt.minZ + asphalt.maxZ) / 2);
+  pad.receiveShadow = true;
   scene.add(pad);
 
   const circle = new THREE.Mesh(
@@ -53,7 +52,7 @@ export function createGreyboxScene() {
   }
 
   const world = testWorld();
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0xb85c38 });
+  const wallMat = standardMaterial(MAPS.laterite, { envMapIntensity: 0.35 }, [1.5, 1]);
   const halfWall = CONFIG.wallThickness / 2;
   for (const segment of world.segments) {
     const dx = segment.bx - segment.ax;
@@ -63,11 +62,13 @@ export function createGreyboxScene() {
     const ox = (dz / len) * halfWall;
     const oz = (-dx / len) * halfWall;
     const wall = new THREE.Mesh(new THREE.BoxGeometry(CONFIG.wallThickness, 1.1, len), wallMat);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
     wall.position.set((segment.ax + segment.bx) / 2 + ox, 0.55, (segment.az + segment.bz) / 2 + oz);
     wall.rotation.y = Math.atan2(dx, dz);
     scene.add(wall);
   }
-  const postMat = new THREE.MeshLambertMaterial({ color: 0xf0c14a });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xf0c14a, roughness: 0.45, metalness: 0.12 });
   for (const circlePost of world.circles) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(circlePost.r, circlePost.r, 1.1, 10), postMat);
     post.position.set(circlePost.x, 0.55, circlePost.z);

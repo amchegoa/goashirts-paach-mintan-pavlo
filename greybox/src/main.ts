@@ -3,6 +3,7 @@ import { GreyboxInput } from "../input/touch.ts";
 import { createGreyboxCamera, followCamera } from "../render/camera.ts";
 import { createCircuitScene, createGhostScooter, placeOnCircuit } from "../render/circuit.ts";
 import { createGreyboxScene, syncVectors } from "../render/environment.ts";
+import { configureRenderer, createLookComposer, followSun, installCoastalLook } from "../render/look.ts";
 import { createScooterProxy, setBoostGlow, syncScooter } from "../render/scooter.ts";
 import { createBoost, rechargeBoost, resetBoost, stepBoost, tryActivateBoost } from "../sim/boost.ts";
 import { CHECKPOINTS, circuitHeightAt, circuitStart, circuitWorldQuery } from "../sim/circuit.ts";
@@ -20,6 +21,7 @@ const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
+configureRenderer(renderer);
 
 const world: SimWorld = gate1 ? { surfaceAt, colliders: testWorld() } : circuitWorldQuery();
 const start = gate1 ? { x: -18, z: 0, yaw: 0 } : circuitStart();
@@ -30,12 +32,14 @@ input.bind();
 const telemetry = new FrameTelemetry();
 const built = gate1 ? createGreyboxScene() : createCircuitScene();
 const scene = built.scene;
+const look = installCoastalLook(scene, renderer);
 const vectors = gate1 && "velocity" in built ? built : null;
 const scooter = createScooterProxy();
 scene.add(scooter);
 const ghostMesh = gate1 ? null : createGhostScooter(scooter);
 if (ghostMesh) scene.add(ghostMesh);
 const camera = createGreyboxCamera(window.innerWidth / window.innerHeight);
+const composer = createLookComposer(renderer, scene, camera);
 const timer = new THREE.Clock();
 const race = createRace();
 const boost = createBoost();
@@ -104,6 +108,7 @@ window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  composer.setSize(window.innerWidth, window.innerHeight);
 });
 
 function frame() {
@@ -168,6 +173,7 @@ function frame() {
     : vehicle;
   if (vectors) syncVectors(vectors.velocity, vectors.heading, vectors.normal, shown);
   followCamera(camera, view, dt, gate1 ? 0 : circuitHeightAt(view.x, view.z), !gate1, snapCamera);
+  followSun(look.sun, view.x, view.z);
   snapCamera = false;
   const fovTarget = boost.active ? 68 : 62;
   camera.fov += (fovTarget - camera.fov) * (1 - Math.exp(-8 * dt));
@@ -176,7 +182,7 @@ function frame() {
   const boostLine = renderBoost(boost.charges, CONFIG.boostCharges, boost.remaining, boost.active);
   renderHud(shown, telemetry, input.assist, boostLine);
   if (!gate1) renderTiming(race, CHECKPOINTS.length, bestSamples.length > 0);
-  renderer.render(scene, camera);
+  composer.render();
 }
 
 frame();

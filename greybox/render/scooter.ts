@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import type { VehicleState } from "../sim/vehicle.ts";
+import { createContactShadow, MAPS, standardMaterial } from "./look.ts";
 
-/** Untextured scooter proxy. Readable silhouette only, not final art. */
+/** Readable scooter proxy with dry painted panels, rubber, and metal. */
 export function createScooterProxy() {
   const root = new THREE.Group();
-  const bodyMat = new THREE.MeshLambertMaterial({ color: 0xf3efe4 });
-  const accentMat = new THREE.MeshLambertMaterial({ color: 0xff6a45 });
-  const darkMat = new THREE.MeshLambertMaterial({ color: 0x24282c });
+  const bodyMat = standardMaterial(MAPS.paint, { color: 0xf3efe4, roughness: 0.38, metalness: 0.12, envMapIntensity: 0.7 }, [2, 2]);
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0xff6a45, roughness: 0.42, metalness: 0.08, envMapIntensity: 0.65 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.25 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.32, metalness: 0.78, envMapIntensity: 0.9 });
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 1.15), bodyMat);
   body.position.set(0, 0.48, -0.05);
@@ -24,19 +26,26 @@ export function createScooterProxy() {
   fork.position.set(0, 0.26, 0.58);
   const front = new THREE.Mesh(wheelGeo, darkMat);
   front.rotation.z = Math.PI / 2;
-  const bars = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.06), darkMat);
+  const bars = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.06), metalMat);
   bars.position.set(0, 0.62, 0);
-  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.06), darkMat);
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.06), metalMat);
   stem.position.set(0, 0.34, 0);
   fork.add(front, bars, stem);
 
   const glow = new THREE.Mesh(
     new THREE.BoxGeometry(0.22, 0.12, 0.42),
-    new THREE.MeshLambertMaterial({ color: 0xffc14a, emissive: 0xffb000 }),
+    new THREE.MeshStandardMaterial({ color: 0xffc14a, emissive: 0xffb000, emissiveIntensity: 1.6, roughness: 0.4 }),
   );
   glow.position.set(0, 0.34, -0.92);
   glow.visible = false;
-  root.add(body, seat, deck, rear, fork, glow);
+  root.add(body, seat, deck, rear, fork, glow, createContactShadow());
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh && mesh.name !== "contact-shadow") {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+  });
   root.userData.fork = fork;
   root.userData.glow = glow;
   return root;
